@@ -1,0 +1,34 @@
+{
+  "name": "gitthing",
+  "version": "0.1.0",
+  "description": "A simple, local, browser-based git client. Zero dependencies, no build step.",
+  "type": "module",
+  "bin": {
+    "gitthing": "bin/gitthing.js"
+  },
+  "main": "src/server/server.js",
+  "scripts": {
+    "start": "node bin/gitthing.js",
+    "dev": "node bin/gitthing.js --no-open",
+    "test": "node scripts/test.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "public/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "git",
+    "git-client",
+    "gui",
+    "web",
+    "diff",
+    "local"
+  ],
+  "license": "MIT"
+}

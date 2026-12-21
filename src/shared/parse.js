@@ -1,0 +1,216 @@
+// Parsers for git's machine-readable output. Shared and dependency free.
+
+/**
+ * Parse `git status --porcelain=v2 --branch -z` output.
+ * @param {string} text
+ */
+export function parseStatus(text) {
+  const branch = {
+    oid: null,
+    head: null,
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+    detached: false,
+    unborn: false,
+  };
+  const entries = [];
+  const tokens = text.split('\0');
+
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === '') continue;
+
+    if (t.startsWith('# ')) {
+      const [key, ...rest] = t.slice(2).split(' ');
+      const value = rest.join(' ');
+      if (key === 'branch.oid') {
+        branch.unborn = value === '(initial)';
+        branch.oid = branch.unborn ? null : value;
+      } else if (key === 'branch.head') {
+        branch.detached = value === '(detached)';
+        branch.head = branch.detached ? null : value;
+      } else if (key === 'branch.upstream') {
+        branch.upstream = value;
+      } else if (key === 'branch.ab') {
+        const m = /^\+(\d+) -(\d+)$/.exec(value);
+        if (m) {
+          branch.ahead = Number(m[1]);
+          branch.behind = Number(m[2]);
+        }
+      }
+      continue;
+    }
+
+    const type = t[0];
+    if (type === '1') {
+      // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
+      const f = splitFields(t, 9);
+      entries.push({ kind: 'ordinary', x: f[1][0], y: f[1][1], sub: f[2], path: f[8] });
+    } else if (type === '2') {
+      // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>
+      const f = splitFields(t, 10);
+      const origPath = tokens[++i] ?? '';
+      entries.push({
+        kind: 'rename',
+        x: f[1][0],
+        y: f[1][1],
+        sub: f[2],
+        score: f[8],
+        path: f[9],
+        origPath,
+      });
+    } else if (type === 'u') {
+      // u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+      const f = splitFields(t, 11);
+      entries.push({ kind: 'unmerged', x: f[1][0], y: f[1][1], sub: f[2], path: f[10] });
+    } else if (type === '?') {
+      entries.push({ kind: 'untracked', x: '?', y: '?', path: t.slice(2) });
+    } else if (type === '!') {
+      entries.push({ kind: 'ignored', x: '!', y: '!', path: t.slice(2) });
+    }
+  }
+  return { branch, entries };
+}
+
+/** Split on the first n-1 spaces; the last field keeps any spaces (paths). */
+function splitFields(line, n) {
+  const out = [];
+  let rest = line;
+  for (let k = 0; k < n - 1; k++) {
+    const idx = rest.indexOf(' ');
+    if (idx < 0) break;
+    out.push(rest.slice(0, idx));
+    rest = rest.slice(idx + 1);
+  }
+  out.push(rest);
+  return out;
+}
+
+/**
+ * Group status entries into the three lists the UI shows.
+ * A file can be both staged and unstaged (partially staged).
+ */
+export function groupStatus(entries) {
+  const staged = [];
+  const unstaged = [];
+  const conflicts = [];
+  for (const e of entries) {
+    if (e.kind === 'ignored') continue;
+    if (e.kind === 'unmerged') {
+      conflicts.push({ path: e.path, status: 'U', code: e.x + e.y });
+      continue;
+    }
+    if (e.kind === 'untracked') {
+      unstaged.push({ path: e.path, status: '?', untracked: true });
+      continue;
+    }
+    if (e.x !== '.') {
+      staged.push({ path: e.path, origPath: e.origPath || null, status: e.x });
+    }
+    if (e.y !== '.') {
+      unstaged.push({ path: e.path, status: e.y, untracked: false });
+    }
+  }
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { staged: staged.sort(byPath), unstaged: unstaged.sort(byPath), conflicts: conflicts.sort(byPath) };
+}
+
+/** Format string for `git for-each-ref` matching parseBranches(). */
+export const BRANCH_FORMAT = [
+  '%(refname)',
+  '%(refname:short)',
+  '%(objectname:short)',
+  '%(upstream:short)',
+  '%(upstream:track)',
+  '%(HEAD)',
+  '%(committerdate:iso-strict)',
+  '%(subject)',
+].join('%00');
+
+/**
+ * Parse `git for-each-ref --format=BRANCH_FORMAT refs/heads refs/remotes`.
+ */
+export function parseBranches(text) {
+  const local = [];
+  const remote = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const [ref, short, oid, upstream, track, head, date, subject] = line.split('\0');
+    if (ref.startsWith('refs/heads/')) {
+      local.push({
+        name: short,
+        oid,
+        upstream: upstream || null,
+        track: track || '',
+        current: head === '*',
+        date,
+        subject: subject || '',
+      });
+    } else if (ref.startsWith('refs/remotes/')) {
+      if (ref.endsWith('/HEAD')) continue; // symbolic ref like origin/HEAD
+      remote.push({ name: short, oid, date, subject: subject || '' });
+    }
+  }
+  return { local, remote };
+}
+
+/** Fields for `git log -z --format=LOG_FORMAT` matching parseLog(). */
+export const LOG_FIELDS = ['%H', '%h', '%P', '%an', '%ae', '%aI', '%D', '%s'];
+export const LOG_FORMAT = LOG_FIELDS.join('%x00');
+
+/** Parse `git log -z --format=LOG_FORMAT`. */
+export function parseLog(text) {
+  const tokens = text.split('\0');
+  const n = LOG_FIELDS.length;
+  const commits = [];
+  // With -z, records are NUL-terminated; fields are NUL-separated too.
+  for (let i = 0; i + n <= tokens.length; i += n) {
+    const [hash, short, parents, author, email, date, refs, subject] = tokens.slice(i, i + n);
+    if (!hash) continue;
+    commits.push({
+      hash: hash.replace(/^\n/, ''),
+      short,
+      parents: parents ? parents.split(' ') : [],
+      author,
+      email,
+      date,
+      refs: refs ? refs.split(', ').filter(Boolean) : [],
+      subject,
+    });
+  }
+  return commits;
+}
+
+/** Fields for `git show -s --format=COMMIT_FORMAT` matching parseCommitInfo(). */
+export const COMMIT_FORMAT = ['%H', '%P', '%an', '%ae', '%aI', '%cn', '%ce', '%cI', '%D', '%B'].join('%x00');
+
+export function parseCommitInfo(text) {
+  const [hash, parents, author, email, date, committer, committerEmail, committerDate, refs, ...body] =
+    text.split('\0');
+  return {
+    hash: hash.trim(),
+    parents: parents ? parents.split(' ') : [],
+    author,
+    email,
+    date,
+    committer,
+    committerEmail,
+    committerDate,
+    refs: refs ? refs.split(', ').filter(Boolean) : [],
+    message: body.join('\0').replace(/\n+$/, ''),
+  };
+}
+
+/** Parse `git remote -v`. */
+export function parseRemotes(text) {
+  const map = new Map();
+  for (const line of text.split('\n')) {
+    const m = /^(\S+)\t(.*) \((fetch|push)\)$/.exec(line.replace(/\r$/, ''));
+    if (!m) continue;
+    const [, name, url, kind] = m;
+    if (!map.has(name)) map.set(name, { name, fetchUrl: '', pushUrl: '' });
+    map.get(name)[kind === 'fetch' ? 'fetchUrl' : 'pushUrl'] = url;
+  }
+  return [...map.values()];
+}

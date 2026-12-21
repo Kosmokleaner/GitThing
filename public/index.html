@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>GitThing</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/img/logo-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/img/logo-64.png">
+  <link rel="apple-touch-icon" href="/img/logo-180.png">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="/img/logo-64.png" alt="" width="22" height="22"><span>GitThing</span></div>
+    <button id="repo-btn" class="tb-btn repo-btn" type="button"><span class="label">Open repository…</span><span class="caret">▾</span></button>
+    <div class="branch-area" id="branch-area" hidden>
+      <button id="branch-btn" class="tb-btn branch-btn" type="button"><span class="icon">⎇</span><span class="label"></span><span class="caret">▾</span></button>
+      <span id="sync-info" class="sync-info"></span>
+    </div>
+    <div class="spacer"></div>
+    <div class="tb-group" id="remote-actions" hidden>
+      <button id="fetch-btn" class="tb-btn" type="button">Fetch</button>
+      <button id="pull-btn" class="tb-btn" type="button">↓ Pull</button>
+      <button id="push-btn" class="tb-btn" type="button">↑ Push</button>
+      <button id="remotes-btn" class="tb-btn" type="button">Remotes</button>
+    </div>
+    <div class="tb-group">
+      <button id="refresh-btn" class="tb-btn icon-btn" type="button" aria-label="Refresh">⟳</button>
+      <button id="log-btn" class="tb-btn" type="button" aria-pressed="false">Command log</button>
+      <button id="settings-btn" class="tb-btn icon-btn" type="button" aria-label="Settings">⚙</button>
+    </div>
+    <div id="busy-bar" class="busy-bar" hidden></div>
+  </header>
+
+  <div id="op-banner" class="op-banner" hidden></div>
+
+  <main class="layout" id="layout">
+    <section id="welcome" class="welcome">
+      <img src="/img/logo-128.png" alt="" width="128" height="128">
+      <h1>GitThing</h1>
+      <p class="muted">A simple git client for your local repositories.</p>
+      <div class="welcome-actions">
+        <button id="welcome-open" class="btn primary" type="button">Open repository…</button>
+        <button id="welcome-init" class="btn" type="button">Initialize new repository…</button>
+      </div>
+      <div id="welcome-recent" class="welcome-recent"></div>
+    </section>
+
+    <aside class="sidebar" id="sidebar" hidden>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="changes" role="tab" type="button">Changes <span class="badge" id="changes-count"></span></button>
+        <button class="tab" data-tab="history" role="tab" type="button">History</button>
+      </nav>
+
+      <div class="tab-panel" id="changes-panel">
+        <div class="file-sections" id="file-sections">
+          <section class="file-section" data-section="conflicts" hidden>
+            <header class="section-head"><span class="title">Merge conflicts</span><span class="count"></span><span class="section-actions"></span></header>
+            <ul class="file-list" tabindex="0"></ul>
+          </section>
+          <section class="file-section" data-section="staged">
+            <header class="section-head"><span class="title">Staged changes</span><span class="count"></span><span class="section-actions"></span></header>
+            <ul class="file-list" tabindex="0"></ul>
+          </section>
+          <section class="file-section" data-section="unstaged">
+            <header class="section-head"><span class="title">Changes</span><span class="count"></span><span class="section-actions"></span></header>
+            <ul class="file-list" tabindex="0"></ul>
+          </section>
+        </div>
+        <form class="commit-box" id="commit-form" autocomplete="off">
+          <textarea id="commit-msg" rows="3" placeholder="Commit message (Ctrl+Enter to commit)" spellcheck="true"></textarea>
+          <div class="commit-row">
+            <label class="check"><input type="checkbox" id="amend-check"> Amend last commit</label>
+            <button id="commit-btn" class="btn primary" type="submit">Commit</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="tab-panel" id="history-panel" hidden>
+        <div class="history-toolbar">
+          <label class="check"><input type="checkbox" id="history-all"> All branches</label>
+        </div>
+        <ul class="commit-list" id="commit-list" tabindex="0"></ul>
+        <div class="history-more" id="history-more" hidden><button class="btn small" type="button">Load more</button></div>
+      </div>
+    </aside>
+
+    <div class="splitter" id="sidebar-splitter" hidden></div>
+
+    <section class="content" id="content" hidden>
+      <div class="content-head" id="content-head">
+        <div class="content-title" id="content-title"></div>
+        <div class="content-tools">
+          <span class="content-actions" id="content-actions"></span>
+          <button class="tb-btn small" id="ws-toggle" type="button" aria-pressed="false">¶</button>
+          <button class="tb-btn small" id="font-dec" type="button" aria-label="Smaller code font">A−</button>
+          <button class="tb-btn small" id="font-inc" type="button" aria-label="Larger code font">A+</button>
+        </div>
+      </div>
+      <div class="content-body" id="content-body">
+        <div class="empty muted">Select a file to see its changes.</div>
+      </div>
+    </section>
+  </main>
+
+  <div class="splitter horizontal" id="log-splitter" hidden></div>
+  <section class="log-panel" id="log-panel" hidden>
+    <header class="log-head">
+      <strong>Command log</strong>
+      <span class="muted log-info" id="log-info">ⓘ</span>
+      <label class="check"><input type="checkbox" id="log-reads" checked> Read-only commands</label>
+      <div class="spacer"></div>
+      <button class="tb-btn small" id="log-clear" type="button">Clear</button>
+      <button class="tb-btn small" id="log-close" type="button" aria-label="Close command log">✕</button>
+    </header>
+    <div class="log-body" id="log-body"></div>
+  </section>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

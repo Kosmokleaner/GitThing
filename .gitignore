@@ -1,0 +1,29 @@
+# Dependencies (GitThing has none at runtime, but tools may add them)
+node_modules/
+package-lock.json
+
+# Logs and packages
+*.log
+npm-debug.log*
+*.tgz
+
+# Test and coverage output
+coverage/
+.nyc_output/
+
+# Editor / OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local tool configuration (may contain machine-specific paths)
+.claude/
+
+# Environment files
+.env
+.env.*

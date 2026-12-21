@@ -1,0 +1,205 @@
+<p align="center">
+  <img src="public/img/logo-128.png" alt="GitThing logo" width="128" height="128">
+</p>
+
+# GitThing
+
+A simple git client that runs locally and opens in your browser. It browses and
+changes the repositories on your own machine and shows the exact git command
+behind every action.
+
+- **No dependencies, no build step.** You need Node.js and git, nothing else.
+  Unzip or clone the folder and run it.
+- **Runs on any OS**: Windows, macOS and Linux, in Chrome, Edge or Safari.
+- **Shows what it runs.** Hover over any context-menu item or button to see
+  the git command it triggers, and open the command log to watch every
+  command live, with its output.
+
+## Features
+
+- Open an existing repository with a folder picker, or initialize a new one
+  (optionally with an initial branch name).
+- See the current branch, how far it is ahead of or behind its upstream, and
+  any merge or rebase in progress.
+- Lists of staged changes, unstaged changes, untracked files and merge
+  conflicts, with Modified / Added / Deleted / Renamed / Untracked status.
+- Stage, unstage and discard: per file, for several selected files, or all at once.
+- Unified diffs with line numbers for unstaged, staged and untracked files.
+- Commit, amend the last commit, and draft messages that survive a page reload.
+- Branches: switch, create (also from any commit), delete, and check out
+  remote branches as tracking branches.
+- Remotes: add and remove them. Fetch, pull and push (the first push of a
+  branch sets its upstream automatically).
+- History: a commit list (current branch or all branches) with branch and tag
+  labels, and the full commit details and diff.
+- Command log panel: every git command with its time, duration, exit code,
+  stdout and stderr.
+- Settings: UI and code font size, code font, tab size, show tabs (→),
+  spaces (·) and line endings (CR / LF), line wrapping, diff context lines,
+  ignoring whitespace changes, and a light, dark or automatic theme.
+- ASCII and Unicode everywhere: file names, branch names, commit messages and
+  file content. Control characters, invisible characters (such as zero-width
+  spaces), bidirectional-override characters and invalid UTF-8 are always
+  highlighted in diffs.
+
+Not yet: stash, side-by-side diffs, staging single hunks or lines, merge,
+rebase and tags. See the [roadmap](#roadmap).
+
+## Requirements
+
+- [Node.js](https://nodejs.org/) 18.17 or newer
+- [git](https://git-scm.com/downloads) 2.23 or newer (2.31+ recommended)
+
+## Getting started
+
+Run GitThing straight from its folder. `npm install` is not needed.
+
+**Windows**: double-click `GitThing.cmd`, or run it in a terminal:
+
+```powershell
+.\GitThing.cmd C:\path\to\your\repo
+```
+
+**macOS / Linux**:
+
+```sh
+./gitthing.sh ~/path/to/your/repo
+```
+
+**Any OS**, with Node.js directly:
+
+```sh
+node bin/gitthing.js [repository]
+# or
+npm start
+```
+
+GitThing starts a small server on `http://127.0.0.1:4711/` and opens your
+browser. Press `Ctrl+C` in the terminal to stop it.
+
+To get a `gitthing` command you can run anywhere, link it once with
+`npm link`, run from the GitThing folder.
+
+### Command line options
+
+| Option | Description |
+| --- | --- |
+| `[repository]` | Folder to open. Defaults to the current folder if it is a repository, otherwise the last repository you opened. |
+| `-p, --port <n>` | Port to use (default `4711`). Without this option the next free port is used when 4711 is taken. |
+| `--host <addr>` | Address to bind (default `127.0.0.1`). See [Security](#security) before changing this. |
+| `--no-open` | Do not open a browser window. |
+| `--git <path>` | git executable to use (default: `git` from your `PATH`). |
+| `-h, --help` / `-v, --version` | Help and version. |
+
+## Using GitThing
+
+| What | How |
+| --- | --- |
+| See a file's diff | Click the file |
+| Stage / unstage | Hover a file and click **+** / **−**, double-click it, or press `Enter` / `Space` |
+| Select several files | `Ctrl`-click (`⌘`-click on macOS) or `Shift`-click |
+| More actions | Right-click a file, a section header, a commit or a log entry |
+| Discard changes | **↶**, the context menu, or `Delete` (always asks first) |
+| Commit | Type a message and press **Commit** or `Ctrl+Enter` (`⌘+Enter`) |
+| Switch or create branches | Click the branch name in the top bar |
+| Show the command log | **Command log** button or ``Ctrl+` `` |
+| Show whitespace | **¶** in the diff toolbar (tabs, spaces, CR / LF) |
+| Code font size | **A−** / **A+** in the diff toolbar, or Settings |
+
+GitThing refreshes when you switch back to its browser tab, so changes made in
+your editor or a terminal show up on their own.
+
+### The commands you see
+
+Commands are shown in shell syntax, so you can copy them into a terminal.
+Single quotes mean "take this literally" in bash, zsh and PowerShell alike.
+GitThing itself never uses a shell: it passes the arguments directly to git,
+so file names with spaces, quotes or Unicode are always safe.
+
+GitThing also sets a few options through the environment, so the commands it
+shows stay exactly what you would type:
+
+| Setting | Why |
+| --- | --- |
+| `GIT_TERMINAL_PROMPT=0` | git fails instead of waiting for a username or password on a terminal nobody sees. Use a credential helper or SSH keys for remotes that need a login. |
+| `GIT_LITERAL_PATHSPECS=1` | A file named `a[1].txt` means exactly that file, not a pattern. |
+| `core.quotepath=false`, `color.ui=never` | Plain UTF-8 output without color codes. |
+| `GIT_OPTIONAL_LOCKS=0` (read-only commands) | Refreshing never competes with your other git tools for the index lock. |
+
+## Security
+
+GitThing can run git commands on your machine, so the server is locked down:
+
+- It listens on `127.0.0.1` only, unless you pass `--host`.
+- It rejects requests whose `Host` header is not its own address, which
+  blocks DNS-rebinding attacks.
+- Every API call must carry an `X-GitThing` header. A web page from another
+  site cannot add that header without the server's permission, which it never
+  gives, so other sites cannot trigger actions (CSRF).
+- It rejects requests from a different `Origin`.
+- It refuses branch names, refs and URLs that start with `-` (they could be
+  read as options), passes file paths after `--`, and never runs a shell.
+
+If you bind to another address with `--host`, anyone who can reach that
+address can use your repositories. Only do that on a network you trust.
+
+## Browser support
+
+GitThing only uses standard web platform features (ES modules, `<dialog>`,
+Server-Sent Events and CSS `tab-size`), and avoids anything specific to one
+browser. It targets current Chrome and Edge and Safari 15.4 or newer; Firefox
+should work too. So far it has been tested in Chromium-based browsers, so
+please report anything that looks wrong in Safari or Firefox.
+
+## Development
+
+```text
+bin/gitthing.js         command line entry point
+src/server/             Node.js server: HTTP API, git runner, repository service
+src/shared/             modules used by both the server and the browser:
+  actions.js            every write command (the tooltips and the server use the same code)
+  queries.js            every read-only command
+  parse.js, diff.js     parsers for git's porcelain and diff output
+  format.js             shell-style quoting for display
+public/                 the web UI (plain HTML, CSS and JavaScript modules)
+assets/                 original artwork (the full-size logo); not served
+test/                   tests (node:test), including end-to-end tests with real git
+scripts/test.js         test runner
+```
+
+Run the tests:
+
+```sh
+npm test
+```
+
+The tests create temporary repositories and run git with an isolated
+configuration, so your own git settings do not affect them. They need git 2.32
+or newer.
+
+Principles:
+
+- **No runtime dependencies.** Only Node.js built-ins and plain browser APIs.
+- **One source of truth for commands.** Every git command is built in
+  `src/shared/`, and the same code renders the tooltips and runs the command.
+- **Show, don't hide.** Every command appears in the command log.
+
+To work on the UI, run `npm run dev` (it starts the server without opening a
+browser) and reload the page after changing files. Static files are served
+with `Cache-Control: no-cache`.
+
+## Roadmap
+
+- Stash (save, list, apply, drop)
+- Side-by-side diffs, and word-level highlighting
+- Staging single hunks or lines
+- Merge and rebase support, plus resolving conflicts in the UI
+- Tags
+- Watching the file system for changes
+- A file tree for browsing files at any commit
+
+Contributions are welcome. Please run `npm test` before opening a pull request.
+
+## License
+
+[MIT](LICENSE)

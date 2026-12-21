@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  groupStatus,
+  parseBranches,
+  parseCommitInfo,
+  parseLog,
+  parseRemotes,
+  parseStatus,
+} from '../src/shared/parse.js';
+
+const Z = (...parts) => parts.join('\0') + '\0';
+
+test('parseStatus reads branch headers', () => {
+  const { branch } = parseStatus(
+    Z('# branch.oid 1234abcd', '# branch.head main', '# branch.upstream origin/main', '# branch.ab +2 -3'),
+  );
+  assert.deepEqual(branch, {
+    oid: '1234abcd',
+    head: 'main',
+    upstream: 'origin/main',
+    ahead: 2,
+    behind: 3,
+    detached: false,
+    unborn: false,
+  });
+});
+
+test('parseStatus handles unborn and detached HEAD', () => {
+  assert.equal(parseStatus(Z('# branch.oid (initial)', '# branch.head main')).branch.unborn, true);
+  const d = parseStatus(Z('# branch.oid abc', '# branch.head (detached)')).branch;
+  assert.equal(d.detached, true);
+  assert.equal(d.head, null);
+});
+
+test('parseStatus reads ordinary, renamed, unmerged and untracked entries with spaces and Unicode', () => {
+  const text = Z(
+    '# branch.oid abc',
+    '# branch.head main',
+    '1 .M N... 100644 100644 100644 aaa aaa src/my file.js',
+    '1 A. N... 000000 100644 100644 000 bbb größe.txt',
+    '2 R. N... 100644 100644 100644 ccc ccc R100 new name.txt',
+    'old name.txt',
+    'u UU N... 100644 100644 100644 100644 d1 d2 d3 conflict ✓.txt',
+    '? neu – datei.md',
+    '! ignored.log',
+  );
+  const { entries } = parseStatus(text);
+  assert.equal(entries.length, 6);
+  assert.deepEqual(entries[0], { kind: 'ordinary', x: '.', y: 'M', sub: 'N...', path: 'src/my file.js' });
+  assert.equal(entries[1].path, 'größe.txt');
+  assert.equal(entries[2].kind, 'rename');
+  assert.equal(entries[2].path, 'new name.txt');
+  assert.equal(entries[2].origPath, 'old name.txt');
+  assert.equal(entries[2].score, 'R100');
+  assert.equal(entries[3].kind, 'unmerged');
+  assert.equal(entries[3].path, 'conflict ✓.txt');
+  assert.equal(entries[4].path, 'neu – datei.md');
+
+  const g = groupStatus(entries);
+  assert.deepEqual(
+    g.staged.map((f) => [f.status, f.path, f.origPath]),
+    [
+      ['A', 'größe.txt', null],
+      ['R', 'new name.txt', 'old name.txt'],
+    ],
+  );
+  assert.deepEqual(
+    g.unstaged.map((f) => [f.status, f.path, f.untracked]),
+    [
+      ['?', 'neu – datei.md', true],
+      ['M', 'src/my file.js', false],
+    ],
+  );
+  assert.deepEqual(g.conflicts.map((f) => f.path), ['conflict ✓.txt']);
+});
+
+test('a partially staged file shows up in both lists', () => {
+  const { entries } = parseStatus(Z('1 MM N... 100644 100644 100644 a b both.txt'));
+  const g = groupStatus(entries);
+  assert.equal(g.staged.length, 1);
+  assert.equal(g.unstaged.length, 1);
+});
+
+test('parseBranches separates local and remote branches and skips origin/HEAD', () => {
+  const line = (...f) => f.join('\0');
+  const text = [
+    line('refs/heads/main', 'main', 'abc1234', 'origin/main', '[ahead 1]', '*', '2026-01-01T00:00:00+00:00', 'Subject'),
+    line('refs/heads/feature/ä', 'feature/ä', 'def5678', '', '', ' ', '2026-01-02T00:00:00+00:00', 'Other'),
+    line('refs/remotes/origin/HEAD', 'origin', 'abc1234', '', '', ' ', '2026-01-01T00:00:00+00:00', 'Subject'),
+    line('refs/remotes/origin/main', 'origin/main', 'abc1234', '', '', ' ', '2026-01-01T00:00:00+00:00', 'Subject'),
+  ].join('\n') + '\n';
+  const { local, remote } = parseBranches(text);
+  assert.deepEqual(
+    local.map((b) => [b.name, b.current, b.upstream, b.track]),
+    [
+      ['main', true, 'origin/main', '[ahead 1]'],
+      ['feature/ä', false, null, ''],
+    ],
+  );
+  assert.deepEqual(remote.map((b) => b.name), ['origin/main']);
+});
+
+test('parseLog reads NUL separated records', () => {
+  const rec = (...f) => f.join('\0');
+  const text =
+    rec('a'.repeat(40), 'aaaaaaa', 'b'.repeat(40), 'Ann', 'ann@x', '2026-01-02T03:04:05+01:00', 'HEAD -> main, origin/main', 'Ünïcödé 🚀') +
+    '\0' +
+    rec('b'.repeat(40), 'bbbbbbb', '', 'Bob', 'bob@x', '2026-01-01T00:00:00+00:00', '', 'Root') +
+    '\0';
+  const commits = parseLog(text);
+  assert.equal(commits.length, 2);
+  assert.equal(commits[0].subject, 'Ünïcödé 🚀');
+  assert.deepEqual(commits[0].refs, ['HEAD -> main', 'origin/main']);
+  assert.deepEqual(commits[0].parents, ['b'.repeat(40)]);
+  assert.deepEqual(commits[1].parents, []);
+  assert.deepEqual(commits[1].refs, []);
+});
+
+test('parseCommitInfo keeps the full message', () => {
+  const text = ['h', 'p1 p2', 'Ann', 'a@x', 'd1', 'Cy', 'c@x', 'd2', 'tag: v1', 'Title\n\nBody\twith tab\n'].join('\0');
+  const c = parseCommitInfo(text);
+  assert.deepEqual(c.parents, ['p1', 'p2']);
+  assert.equal(c.message, 'Title\n\nBody\twith tab');
+  assert.deepEqual(c.refs, ['tag: v1']);
+});
+
+test('parseRemotes groups fetch and push URLs', () => {
+  const text = [
+    'origin\thttps://example.com/r.git (fetch)',
+    'origin\thttps://example.com/r.git (push)',
+    'backup\tC:\\backups\\r.git (fetch)',
+    'backup\tssh://other/r.git (push)',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseRemotes(text), [
+    { name: 'origin', fetchUrl: 'https://example.com/r.git', pushUrl: 'https://example.com/r.git' },
+    { name: 'backup', fetchUrl: 'C:\\backups\\r.git', pushUrl: 'ssh://other/r.git' },
+  ]);
+});

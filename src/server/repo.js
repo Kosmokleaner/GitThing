@@ -1,0 +1,319 @@
+// Repository queries (read-only) and action execution (writes).
+
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { ACTIONS, ActionError, buildAction } from '../shared/actions.js';
+import { parseDiff } from '../shared/diff.js';
+import { QUERIES } from '../shared/queries.js';
+import {
+  groupStatus,
+  parseBranches,
+  parseCommitInfo,
+  parseLog,
+  parseRemotes,
+  parseStatus,
+} from '../shared/parse.js';
+import { GitError } from './git.js';
+
+/** An error caused by bad input; reported to the UI as HTTP 400. */
+export class UserError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.name = 'UserError';
+    this.status = status;
+  }
+}
+
+const NETWORK_TIMEOUT = 10 * 60_000;
+const WRITE_TIMEOUT = 2 * 60_000;
+const MAX_CONFLICT_FILE = 5 * 1024 * 1024;
+
+function clampInt(value, min, max, fallback) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function requireRelPath(p) {
+  if (typeof p !== 'string' || p === '' || p.includes('\0')) throw new UserError('Invalid file path.');
+  return p;
+}
+
+/** Resolve a repo-relative path and make sure it stays inside the repo. */
+function insideRepo(root, rel) {
+  const abs = path.resolve(root, rel);
+  const relBack = path.relative(root, abs);
+  if (relBack.startsWith('..') || path.isAbsolute(relBack)) throw new UserError('Path is outside the repository.');
+  return abs;
+}
+
+/**
+ * @param {{ runGit: Function }} deps
+ */
+export function createRepoService({ runGit }) {
+  const known = new Map(); // normalized path -> { root, gitDir }
+  const locks = new Map(); // root -> Promise
+
+  async function git(cwd, args, opts = {}) {
+    const r = await runGit(args, { cwd, ...opts });
+    if (!r.ok) throw new GitError(r, 'git ' + args.join(' '));
+    return r;
+  }
+
+  async function ensureDir(p) {
+    let st;
+    try {
+      st = await fs.stat(p);
+    } catch {
+      throw new UserError(`Folder does not exist: ${p}`, 404);
+    }
+    if (!st.isDirectory()) throw new UserError(`Not a folder: ${p}`);
+  }
+
+  /** Find the repository containing `p`. */
+  async function resolveRepo(p) {
+    if (typeof p !== 'string' || p.trim() === '') throw new UserError('No repository path given.');
+    const abs = path.resolve(p.trim());
+    await ensureDir(abs);
+    const r = await runGit(QUERIES.resolve(), { cwd: abs });
+    if (!r.ok) return { isRepo: false, path: abs, message: r.stderr.trim() };
+    const [top, gitDir] = r.stdout.split('\n').map((s) => s.trim());
+    const info = { isRepo: true, root: path.resolve(top), gitDir: path.resolve(gitDir) };
+    known.set(info.root, info);
+    return info;
+  }
+
+  /** Like resolveRepo but cached and throwing when it is not a repository. */
+  async function repoRoot(p) {
+    if (typeof p !== 'string' || p.trim() === '') throw new UserError('No repository path given.');
+    const abs = path.resolve(p.trim());
+    const hit = known.get(abs);
+    if (hit) return hit;
+    const info = await resolveRepo(abs);
+    if (!info.isRepo) throw new UserError(`Not a git repository: ${abs}`);
+    return info;
+  }
+
+  async function readOperation(gitDir) {
+    const exists = async (name) => {
+      try {
+        await fs.access(path.join(gitDir, name));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if ((await exists('rebase-merge')) || (await exists('rebase-apply'))) return 'rebase';
+    if (await exists('MERGE_HEAD')) return 'merge';
+    if (await exists('CHERRY_PICK_HEAD')) return 'cherry-pick';
+    if (await exists('REVERT_HEAD')) return 'revert';
+    return null;
+  }
+
+  async function getState(p) {
+    const resolved = await resolveRepo(p);
+    if (!resolved.isRepo) return resolved;
+    const { root, gitDir } = resolved;
+    const [status, remotes, operation] = await Promise.all([
+      git(root, QUERIES.status()),
+      git(root, QUERIES.remotes()),
+      readOperation(gitDir),
+    ]);
+    const { branch, entries } = parseStatus(status.stdout);
+    return {
+      isRepo: true,
+      root,
+      gitDir,
+      branch,
+      files: groupStatus(entries),
+      remotes: parseRemotes(remotes.stdout),
+      operation,
+    };
+  }
+
+  /** Fresh context for building actions (see shared/actions.js). */
+  async function getContext(root) {
+    const [status, remotes] = await Promise.all([
+      git(root, QUERIES.statusLight()),
+      git(root, QUERIES.remoteNames()),
+    ]);
+    const { branch } = parseStatus(status.stdout);
+    return {
+      unborn: branch.unborn,
+      detached: branch.detached,
+      branch: branch.head,
+      upstream: branch.upstream,
+      remotes: remotes.stdout.split('\n').map((s) => s.trim()).filter(Boolean),
+    };
+  }
+
+  async function getBranches(p) {
+    const { root } = await repoRoot(p);
+    const r = await git(root, QUERIES.branches());
+    return parseBranches(r.stdout);
+  }
+
+  async function getLog(p, { limit, skip, all } = {}) {
+    const { root } = await repoRoot(p);
+    const n = clampInt(limit, 1, 1000, 200);
+    const s = clampInt(skip, 0, 10_000_000, 0);
+    const r = await runGit(QUERIES.log({ limit: n, skip: s, all: !!all }), { cwd: root });
+    if (!r.ok) {
+      // No commits yet is not an error for a history view.
+      const head = await runGit(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root });
+      if (!head.ok && !all) return { commits: [], hasMore: false };
+      throw new GitError(r, 'git log');
+    }
+    const commits = parseLog(r.stdout);
+    return { commits, hasMore: commits.length === n };
+  }
+
+  async function getCommit(p, hash, { context } = {}) {
+    const { root } = await repoRoot(p);
+    if (typeof hash !== 'string' || !/^[0-9a-fA-F]{4,64}$/.test(hash)) throw new UserError('Invalid commit hash.');
+    const u = clampInt(context, 0, 1000, 3);
+    const [info, patch] = await Promise.all([
+      git(root, QUERIES.commitInfo(hash)),
+      git(root, QUERIES.commitPatch(hash, u)),
+    ]);
+    return { commit: parseCommitInfo(info.stdout), files: parseDiff(patch.stdout), truncated: patch.truncated };
+  }
+
+  async function getDiff(p, { path: file, origPath, mode, context, ignoreWhitespace } = {}) {
+    const { root } = await repoRoot(p);
+    requireRelPath(file);
+    insideRepo(root, file);
+    if (mode === 'conflict') return readConflictFile(root, file);
+    if (mode !== undefined && !['unstaged', 'staged', 'untracked'].includes(mode)) {
+      throw new UserError(`Unknown diff mode: ${mode}`);
+    }
+    const { args, allowExit } = QUERIES.diff({
+      mode: mode || 'unstaged',
+      path: file,
+      origPath: mode === 'staged' && origPath ? requireRelPath(origPath) : undefined,
+      context: clampInt(context, 0, 1000, 3),
+      ignoreWhitespace: !!ignoreWhitespace,
+    });
+    const r = await git(root, args, { allowExit });
+    return { files: parseDiff(r.stdout), truncated: r.truncated };
+  }
+
+  /** Conflicted files are shown as-is so the conflict markers are visible. */
+  async function readConflictFile(root, file) {
+    const abs = insideRepo(root, file);
+    let buf;
+    try {
+      const st = await fs.stat(abs);
+      if (st.size > MAX_CONFLICT_FILE) throw new UserError('File is too large to display.');
+      buf = await fs.readFile(abs);
+    } catch (err) {
+      if (err instanceof UserError) throw err;
+      return { files: [{ oldPath: file, newPath: null, status: 'deleted', binary: false, headers: [], hunks: [] }] };
+    }
+    const binary = buf.subarray(0, 8000).includes(0);
+    const text = buf.toString('utf8');
+    const parts = text.split('\n');
+    const endsWithLf = text.endsWith('\n');
+    if (endsWithLf) parts.pop();
+    const lines = parts.map((t, i) => ({ type: 'ctx', oldNo: null, newNo: i + 1, text: t, noEol: false }));
+    if (lines.length && !endsWithLf) lines[lines.length - 1].noEol = true;
+    return {
+      files: [
+        {
+          oldPath: file,
+          newPath: file,
+          status: 'conflict',
+          binary,
+          headers: [],
+          hunks: binary ? [] : [{ header: '', section: 'Working tree file with conflict markers', lines }],
+        },
+      ],
+    };
+  }
+
+  async function getLastMessage(p) {
+    const { root } = await repoRoot(p);
+    const r = await runGit(QUERIES.lastMessage(), { cwd: root });
+    return { message: r.ok ? r.stdout.replace(/\n+$/, '') : '' };
+  }
+
+  async function withLock(key, fn) {
+    const prev = locks.get(key) || Promise.resolve();
+    let release;
+    const current = new Promise((r) => (release = r));
+    const chained = prev.then(() => current);
+    locks.set(key, chained);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (locks.get(key) === chained) locks.delete(key);
+    }
+  }
+
+  /**
+   * Run an action from shared/actions.js.
+   * @returns {Promise<{ ok: boolean, results: object[], root?: string, error?: string }>}
+   */
+  async function runAction(p, name, params = {}) {
+    if (!Object.prototype.hasOwnProperty.call(ACTIONS, name)) throw new UserError(`Unknown action: ${name}`);
+    const action = ACTIONS[name];
+    const safeParams = { ...(params || {}) };
+
+    let cwd;
+    let root = null;
+    if (action.needsRepo === false) {
+      // Only "init" today: resolve the target folder to an absolute path.
+      if (typeof safeParams.path !== 'string' || !safeParams.path.trim()) throw new UserError('Folder is required.');
+      safeParams.path = path.resolve(safeParams.path.trim());
+      cwd = os.homedir();
+    } else {
+      root = (await repoRoot(p)).root;
+      cwd = root;
+    }
+
+    return withLock(root || 'global', async () => {
+      const ctx = action.needsContext ? await getContext(root) : {};
+      let commands;
+      try {
+        commands = buildAction(name, safeParams, ctx);
+      } catch (err) {
+        if (err instanceof ActionError) throw new UserError(err.message);
+        throw err;
+      }
+      const results = [];
+      for (const c of commands) {
+        const r = await runGit(c.args, {
+          cwd,
+          kind: 'write',
+          allowExit: c.allowExit || [0],
+          timeoutMs: action.network ? NETWORK_TIMEOUT : WRITE_TIMEOUT,
+        });
+        results.push({ args: c.args, code: r.code, stdout: r.stdout, stderr: r.stderr, ok: r.ok });
+        if (!r.ok) {
+          const e = new GitError(r, 'git ' + c.args.join(' '));
+          return { ok: false, error: e.message, results };
+        }
+      }
+      if (name === 'init') {
+        const info = await resolveRepo(safeParams.path);
+        return { ok: true, results, root: info.root };
+      }
+      return { ok: true, results, root };
+    });
+  }
+
+  return {
+    resolveRepo,
+    getState,
+    getContext,
+    getBranches,
+    getLog,
+    getCommit,
+    getDiff,
+    getLastMessage,
+    runAction,
+  };
+}
