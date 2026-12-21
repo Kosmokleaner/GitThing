@@ -207,7 +207,7 @@ with `Cache-Control: no-cache`.
 - Watching the file system for changes
 - A file tree for browsing files at any commit
 
-Contributions are welcome. Please run `npm test` before opening a pull request.
+Please run `npm test` before opening a pull request.
 
 ## License
 
