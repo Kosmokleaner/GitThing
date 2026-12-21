@@ -4,6 +4,8 @@
 
 # GitThing
 
+<img width="1067" height="538" alt="image" src="https://github.com/user-attachments/assets/94414308-a755-4604-8539-682e9018fb17" />
+
 A simple git client that runs locally and opens in your browser. It browses and
 changes the repositories on your own machine and shows the exact git command
 behind every action.
