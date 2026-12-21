@@ -115,7 +115,7 @@ To get a `gitthing` command you can run anywhere, link it once with
 | Switch or create branches | **Branch** menu (Win2k), or click the branch name in the top bar (Modern) |
 | Fetch, pull, push | **Remote** menu (Win2k), or the buttons in the top bar (Modern) |
 | Open a menu from the keyboard | `Alt` + the underlined letter, e.g. `Alt+B` for Branch (Win2k; on macOS only outside text fields) |
-| Show the command log | **View › Command log**, the **Command log** button, or ``Ctrl+` `` |
+| Show the command log | **View › Command log**, or the **Command log** button |
 | Show whitespace | **View › Show whitespace** (Win2k), or Settings (tabs, spaces, CR / LF) |
 | Code font size | **View › Larger / Smaller code font** (Win2k), or Settings |
 

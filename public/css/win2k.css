@@ -199,7 +199,8 @@ a { color: var(--link); }
   flex: none;
 }
 .titlebar img { width: 16px; height: 16px; flex: none; }
-.titlebar .title { overflow: hidden; text-overflow: ellipsis; }
+.titlebar .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.titlebar .title-field { margin-left: 2.2em; }
 /* A pane's title bar turns active (blue) while the pane has the focus. */
 .pane:focus-within > .pane-title,
 .file-section:focus-within > .section-head {

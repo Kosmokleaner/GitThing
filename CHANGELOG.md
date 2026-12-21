@@ -34,7 +34,12 @@ All notable changes to GitThing are listed here. The format follows
   Branch › Remote ►, loaded when it opens, in a list that scrolls. Typing in
   the menu's filter box searches them too and lists the first 50 matches.
 - The View menu no longer lists Changes and History; the tabs switch
-  between them.
+  between them. The command log has no shortcut any more (it was Ctrl+`).
+- The Win2k title bar reads "GitThing   repository: demo   branch: main".
+- The browser tab icon is the fox alone, see-through around it, like
+  GitHub's: white when the browser is in dark mode, near-black in light
+  mode (`public/img/favicon.svg`). Browsers without SVG tab icons keep the
+  round logo.
 - Menu items that turn something on or off (View › Command log, View › Show
   whitespace, Changes › Amend last commit) show a checkbox, empty or checked,
   so they read as settings rather than commands.

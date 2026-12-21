@@ -315,7 +315,10 @@ function renderStatusBar() {
   const b = d && d.branch;
   let branch = '';
   if (b) branch = b.detached ? `detached at ${b.oid ? b.oid.slice(0, 7) : '?'}` : b.head;
-  $('window-title').textContent = d ? `GitThing - ${basename(state.repo)} [${branch}]` : 'GitThing';
+  $('window-title').replaceChildren(
+    'GitThing',
+    ...(d ? [' ', h('span', { class: 'title-field' }, `repository: ${basename(state.repo)}`), ' ', h('span', { class: 'title-field' }, `branch: ${branch}`)] : []),
+  );
 
   const sbBranch = $('sb-branch');
   sbBranch.hidden = !b;
@@ -1712,7 +1715,6 @@ function viewMenu() {
         label: 'Command log',
         toggle: true,
         checked: settings.logVisible,
-        hint: 'Ctrl+`',
         tip: noGitTip('Shows or hides the panel that lists every git command GitThing runs, with its output.'),
         run: () => setLogVisible(!settings.logVisible),
       },
@@ -1944,7 +1946,7 @@ function wire() {
     note: 'GitThing also refreshes when you come back to this window.',
   }));
   $('log-btn').addEventListener('click', () => setLogVisible(!settings.logVisible));
-  setTip($('log-btn'), infoTip('Command log', 'Shows or hides the panel that lists every git command GitThing runs, with its output.', 'Shortcut: Ctrl+`'));
+  setTip($('log-btn'), infoTip('Command log', 'Shows or hides the panel that lists every git command GitThing runs, with its output.'));
   $('log-close').addEventListener('click', () => setLogVisible(false));
   $('settings-btn').addEventListener('click', openSettings);
   setTip($('settings-btn'), infoTip('Settings', 'Font sizes, code font, tab size, whitespace markers and theme.'));
@@ -2058,12 +2060,6 @@ function wire() {
   });
 
   // global keys
-  document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.code === 'Backquote') {
-      e.preventDefault();
-      setLogVisible(!settings.logVisible);
-    }
-  });
   document.addEventListener('keydown', handleMenubarKeys);
   document.addEventListener('keyup', (e) => {
     if (e.key === 'Alt' && !menubar.keyboard) document.documentElement.classList.remove('show-keys');
