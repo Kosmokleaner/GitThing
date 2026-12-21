@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  comparePaths,
   groupStatus,
   parseBranches,
   parseCommitInfo,
@@ -68,11 +69,46 @@ test('parseStatus reads ordinary, renamed, unmerged and untracked entries with s
   assert.deepEqual(
     g.unstaged.map((f) => [f.status, f.path, f.untracked]),
     [
-      ['?', 'neu – datei.md', true],
       ['M', 'src/my file.js', false],
+      ['?', 'neu – datei.md', true],
     ],
   );
   assert.deepEqual(g.conflicts.map((f) => f.path), ['conflict ✓.txt']);
+});
+
+test('comparePaths lists folders before files at every level', () => {
+  const paths = [
+    'README.md',
+    'zeta.txt',
+    'src/z.js',
+    'src/a.js',
+    'src/lib/util.js',
+    'Assets/logo.png',
+    'b/c/d.txt',
+    'b/a.txt',
+    'a.txt',
+  ];
+  assert.deepEqual([...paths].sort(comparePaths), [
+    'Assets/logo.png',
+    'b/c/d.txt',
+    'b/a.txt',
+    'src/lib/util.js',
+    'src/a.js',
+    'src/z.js',
+    'a.txt',
+    'README.md',
+    'zeta.txt',
+  ]);
+});
+
+test('comparePaths ignores case, orders numbers numerically and stays deterministic', () => {
+  assert.deepEqual(['file10.txt', 'File2.txt', 'file1.txt'].sort(comparePaths), ['file1.txt', 'File2.txt', 'file10.txt']);
+  assert.deepEqual(['v10/a', 'v9/a', 'V1/a'].sort(comparePaths), ['V1/a', 'v9/a', 'v10/a']);
+  // Names equal apart from case still get a fixed order.
+  assert.deepEqual(['a.txt', 'A.txt'].sort(comparePaths), ['A.txt', 'a.txt']);
+  assert.equal(comparePaths('same/path.txt', 'same/path.txt'), 0);
+  // Unicode names sort in with the rest.
+  assert.deepEqual(['zz.txt', 'ünïcödé/größe.txt', 'ärger.txt'].sort(comparePaths), ['ünïcödé/größe.txt', 'ärger.txt', 'zz.txt']);
 });
 
 test('a partially staged file shows up in both lists', () => {

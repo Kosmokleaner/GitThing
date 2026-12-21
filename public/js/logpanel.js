@@ -9,12 +9,18 @@ export function createLogPanel({ body, readsToggle, clearBtn, info, envNote }) {
   const rows = new Map(); // id -> { row, out, entry }
   let clearedBefore = 0;
 
-  if (envNote) setTip(info, () => ({ title: 'How GitThing runs git', note: envNote }));
+  if (envNote) setTip(info, () => ({ title: 'How GitThing runs git', desc: envNote }));
 
   const atBottom = () => body.scrollHeight - body.scrollTop - body.clientHeight < 30;
 
   function stateIcon(status) {
     return status === 'ok' ? '✓' : status === 'error' ? '✗' : '…';
+  }
+
+  function stateName(e) {
+    if (e.status === 'ok') return 'Succeeded';
+    if (e.status === 'error') return e.code !== undefined ? `Failed (exit code ${e.code})` : 'Failed';
+    return 'Running';
   }
 
   function metaText(e) {
@@ -28,7 +34,9 @@ export function createLogPanel({ body, readsToggle, clearBtn, info, envNote }) {
   function fill(rec) {
     const e = rec.entry;
     rec.row.className = `log-entry ${e.status} ${e.kind}`;
-    rec.row.querySelector('.state').textContent = stateIcon(e.status);
+    const st = rec.row.querySelector('.state');
+    st.textContent = stateIcon(e.status);
+    st.title = stateName(e);
     rec.row.querySelector('.meta').textContent = metaText(e);
     if (rec.out) renderOutput(rec);
   }
@@ -78,12 +86,12 @@ export function createLogPanel({ body, readsToggle, clearBtn, info, envNote }) {
         items: [
           {
             label: 'Copy command',
-            tip: () => ({ title: 'No git command', note: 'Copies the command line to the clipboard.' }),
+            tip: () => ({ desc: 'Copies the command line to the clipboard.', noCmd: true }),
             run: async () => (await copyText(entry.display)) && toast('Copied command.'),
           },
           {
             label: 'Copy output',
-            tip: () => ({ title: 'No git command', note: 'Copies stdout and stderr to the clipboard.' }),
+            tip: () => ({ desc: 'Copies stdout and stderr to the clipboard.', noCmd: true }),
             run: async () =>
               (await copyText([rec.entry.stdout, rec.entry.stderr].filter(Boolean).join('\n'))) && toast('Copied output.'),
           },
@@ -115,7 +123,12 @@ export function createLogPanel({ body, readsToggle, clearBtn, info, envNote }) {
     rows.clear();
     body.textContent = '';
   });
-  setTip(clearBtn, () => ({ title: 'No git command', note: 'Clears this view only.' }));
+  setTip(clearBtn, () => ({ title: 'Clear', desc: 'Empties this list. The repository is not touched.', noCmd: true }));
+  setTip(readsToggle.parentElement, () => ({
+    title: 'Read-only commands',
+    desc: 'Also list commands that only read, such as git status. Turn off to see only commands that change something.',
+    noCmd: true,
+  }));
 
   let lostConnection = false;
   connectEvents({

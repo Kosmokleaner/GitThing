@@ -153,6 +153,21 @@ describe('repository workflow', () => {
     assert.deepEqual(c.data.files.map((f) => f.newPath).sort(), ['dir/a b.txt', 'größe.txt']);
   });
 
+  test('file lists and commit files show folders before files', async () => {
+    // Plain byte order would put "Z.txt" first (uppercase sorts before lowercase).
+    const repo = makeRepo({ files: { 'Z.txt': '1\n', 'a/b.txt': '1\n', 'a/C/d.txt': '1\n' } });
+    write(repo, 'Z.txt', '2\n');
+    write(repo, 'a/b.txt', '2\n');
+    write(repo, 'a/C/d.txt', '2\n');
+    write(repo, 'Y.txt', 'new\n');
+    const s = await state(repo);
+    assert.deepEqual(s.files.unstaged.map((f) => f.path), ['a/C/d.txt', 'a/b.txt', 'Y.txt', 'Z.txt']);
+
+    const log = await get('/api/log', { repo });
+    const c = await get('/api/commit', { repo, hash: log.data.commits[0].hash });
+    assert.deepEqual(c.data.files.map((f) => f.newPath), ['a/C/d.txt', 'a/b.txt', 'Z.txt']);
+  });
+
   test('a subfolder resolves to the repository root', async () => {
     const repo = makeRepo({ files: { 'sub/x.txt': 'x\n' } });
     const s = await state(path.join(repo, 'sub'));

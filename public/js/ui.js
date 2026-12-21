@@ -44,12 +44,19 @@ export function setTip(el, source) {
 
 function tipHtml(tip) {
   let html = '';
+  // What the control is and does comes first; the git command, the detail,
+  // comes last in a smaller, fainter style.
   if (tip.title) html += `<div class="tip-title">${escapeHtml(tip.title)}</div>`;
-  if (tip.lines && tip.lines.length) {
-    html += `<pre>${tip.lines.map((l) => '$ ' + escapeHtml(l)).join('\n')}</pre>`;
-  }
+  if (tip.desc) html += `<div class="tip-desc">${escapeHtml(tip.desc)}</div>`;
   if (tip.error) html += `<div class="tip-error">${escapeHtml(tip.error)}</div>`;
   if (tip.note) html += `<div class="tip-note">${escapeHtml(tip.note)}</div>`;
+  if (tip.lines && tip.lines.length) {
+    html += '<div class="tip-cmd">';
+    if (tip.cmdLabel) html += `<div class="tip-label">${escapeHtml(tip.cmdLabel)}</div>`;
+    html += `<pre>${tip.lines.map((l) => '$ ' + escapeHtml(l)).join('\n')}</pre></div>`;
+  } else if (tip.noCmd) {
+    html += '<div class="tip-cmd"><div class="tip-label">No git command</div></div>';
+  }
   return html;
 }
 
@@ -280,7 +287,9 @@ export function showMenuBelow(anchor, opts) {
  */
 export function toast(message, { type = 'ok', timeout, actionLabel, action } = {}) {
   const box = document.getElementById('toasts');
-  const close = () => el.remove();
+  const close = () => (el.remove(), hideTip());
+  const closeBtn = h('button', { class: 'close', type: 'button', 'aria-label': 'Dismiss', onclick: close }, '✕');
+  setTip(closeBtn, () => ({ title: 'Dismiss', desc: 'Closes this message.', noCmd: true }));
   const el = h(
     'div',
     { class: `toast ${type}`, role: type === 'error' ? 'alert' : 'status' },
@@ -292,7 +301,7 @@ export function toast(message, { type = 'ok', timeout, actionLabel, action } = {
         ? h('div', {}, h('button', { class: 'link', type: 'button', onclick: () => (close(), action()) }, actionLabel))
         : null,
     ),
-    h('button', { class: 'close', type: 'button', 'aria-label': 'Dismiss', onclick: close }, '✕'),
+    closeBtn,
   );
   box.append(el);
   const ms = timeout ?? (type === 'error' ? 0 : 3500);

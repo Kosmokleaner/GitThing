@@ -7,6 +7,7 @@ import { ACTIONS, ActionError, buildAction } from '../shared/actions.js';
 import { parseDiff } from '../shared/diff.js';
 import { QUERIES } from '../shared/queries.js';
 import {
+  comparePaths,
   groupStatus,
   parseBranches,
   parseCommitInfo,
@@ -177,7 +178,10 @@ export function createRepoService({ runGit }) {
       git(root, QUERIES.commitInfo(hash)),
       git(root, QUERIES.commitPatch(hash, u)),
     ]);
-    return { commit: parseCommitInfo(info.stdout), files: parseDiff(patch.stdout), truncated: patch.truncated };
+    const files = parseDiff(patch.stdout);
+    const sortPath = (f) => f.newPath || f.oldPath || '';
+    files.sort((a, b) => comparePaths(sortPath(a), sortPath(b)));
+    return { commit: parseCommitInfo(info.stdout), files, truncated: patch.truncated };
   }
 
   async function getDiff(p, { path: file, origPath, mode, context, ignoreWhitespace } = {}) {
