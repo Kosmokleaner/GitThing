@@ -336,7 +336,14 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
           }
         });
       }
-      if (item.tip) setTip(btn, item.tip);
+      if (item.tip) {
+        // A title that only repeats the item's own label says nothing new: leave it out.
+        const source = item.tip;
+        setTip(btn, () => {
+          const tip = source();
+          return tip && tip.title === item.label ? { ...tip, title: null } : tip;
+        });
+      }
       if (item.sticky) btn.dataset.sticky = '1';
       p.buttons.push(btn);
       p.items.push(item);

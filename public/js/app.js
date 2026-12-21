@@ -1578,19 +1578,24 @@ async function initRepoDialog() {
 }
 
 function repoMenuItems({ withRefresh = false } = {}) {
-  const recent = getRecent().filter((p) => p !== state.repo);
+  const recent = getRecent();
   const items = [
     { label: 'Open…', tip: noGitTip('Opens a repository from a folder picker.'), run: openRepoDialog },
     { label: 'Initialize…', tip: actionTip('init', { path: '<folder>' }, { desc: 'Creates a new, empty repository in a folder.' }), run: initRepoDialog },
     {
       label: 'Recent',
       disabled: !recent.length,
-      submenu: recent.map((p) => ({
-        label: basename(p),
-        hint: p.length > 50 ? '…' + p.slice(-48) : p,
-        tip: readTip([QUERIES.resolve(), QUERIES.status(), QUERIES.remotes()], p),
-        run: () => openRepo(p),
-      })),
+      // The open repository is listed too, with a check mark, like the current branch.
+      submenu: recent.map((p) =>
+        p === state.repo
+          ? { label: basename(p), checked: true, hint: p.length > 50 ? '…' + p.slice(-48) : p, tip: infoTip('Open now', `This repository is open: ${p}`), run: () => {} }
+          : {
+              label: basename(p),
+              hint: p.length > 50 ? '…' + p.slice(-48) : p,
+              tip: readTip([QUERIES.resolve(), QUERIES.status(), QUERIES.remotes()], p),
+              run: () => openRepo(p),
+            },
+      ),
     },
   ];
   if (state.repo) {

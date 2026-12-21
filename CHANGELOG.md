@@ -36,10 +36,11 @@ All notable changes to GitThing are listed here. The format follows
 - The View menu no longer lists Changes and History; the tabs switch
   between them. The command log has no shortcut any more (it was Ctrl+`).
 - The Win2k title bar reads "GitThing   repository: demo   branch: main".
-- The browser tab icon is the fox alone, see-through around it, like
-  GitHub's: white when the browser is in dark mode, near-black in light
-  mode (`public/img/favicon.svg`). Browsers without SVG tab icons keep the
-  round logo.
+- The browser tab icon is the logo's disk with the fox cut out, like
+  GitHub's: the disk is white when the browser is in dark mode and
+  near-black in light mode, and the tab's color shows through the fox
+  (`public/img/favicon.svg`). Browsers without SVG tab icons keep the round
+  logo.
 - Menu items that turn something on or off (View › Command log, View › Show
   whitespace, Changes › Amend last commit) show a checkbox, empty or checked,
   so they read as settings rather than commands.
@@ -49,7 +50,8 @@ All notable changes to GitThing are listed here. The format follows
   level, like a file explorer. Names sort case-insensitively, with numbers in
   numeric order.
 - Tooltips name the control and say what it does first. The git command
-  comes last, smaller and fainter.
+  comes last, smaller and fainter. In menus, a tooltip leaves out the name
+  when it would only repeat the item's own label.
 
 ### Added
 
@@ -76,7 +78,8 @@ All notable changes to GitThing are listed here. The format follows
 - Settings: the number fields (font sizes, tab size, diff context) have
   up/down buttons after the number; holding one keeps counting.
 - Menus can have submenus. Repository › Recent lists the recent
-  repositories, and Branch › Delete lists the branches that can be deleted.
+  repositories (the open one with a check mark), and Branch › Delete lists
+  the branches that can be deleted.
 - A status bar along the bottom: Ready/Working…, branch with ↑/↓ counts,
   number of changed files, and the git version.
 - Names and plain-language descriptions for every icon-only control: Refresh,
