@@ -8,6 +8,20 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Changed
 
+- Four themes to choose from in Settings: Win2k Light (the default),
+  Win2k Dark, Modern Light and Modern Dark.
+  - Win2k is new: 3D beveled buttons, gradient title bars over each pane
+    (blue while the pane has the focus), sunken white lists and diffs,
+    classic tabs, a group box around the commit form, yellow tooltips, a
+    status bar and a welcome window on a blue desktop.
+  - Modern is the previous look.
+  - The automatic theme, which followed the system's light or dark mode, is
+    gone; pick light or dark directly.
+- File-row and section buttons (discard, stage, unstage, mark resolved) use
+  the same small icons and size everywhere, and rows no longer shift when
+  their buttons appear.
+- The window's title bar shows the repository and branch; the branch picker
+  sits on the right of the toolbar, and toolbar buttons have small icons.
 - File lists and the files of a commit list folders before files at every
   level, like a file explorer. Names sort case-insensitively, with numbers in
   numeric order.
@@ -16,6 +30,8 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Added
 
+- A status bar along the bottom: Ready/Working…, branch with ↑/↓ counts,
+  number of changed files, and the git version.
 - Names and plain-language descriptions for every icon-only control: Refresh,
   Settings, ¶ (whitespace), A−/A+, the row and section buttons, the ↑/↓
   counts, the branch button, the log panel's ✕ and the toast ✕. Fetch, Pull

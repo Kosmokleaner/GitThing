@@ -8,28 +8,33 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/img/logo-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/img/logo-64.png">
   <link rel="apple-touch-icon" href="/img/logo-180.png">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" id="theme-css" href="/css/win2k.css">
+  <script src="/js/theme-boot.js"></script>
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
+  <div class="titlebar"><img src="/img/logo-32.png" alt="" width="16" height="16"><span class="title" id="window-title">GitThing</span></div>
   <header class="topbar">
     <div class="brand"><img src="/img/logo-64.png" alt="" width="22" height="22"><span>GitThing</span></div>
-    <button id="repo-btn" class="tb-btn repo-btn" type="button"><span class="label">Open repository…</span><span class="caret">▾</span></button>
-    <div class="branch-area" id="branch-area" hidden>
-      <button id="branch-btn" class="tb-btn branch-btn" type="button"><span class="icon">⎇</span><span class="label"></span><span class="caret">▾</span></button>
-      <span id="sync-info" class="sync-info"></span>
+    <button id="repo-btn" class="tb-btn repo-btn" type="button"><span class="label">Open repository…</span><span class="caret">▼</span></button>
+    <div class="tb-group" id="remote-actions" hidden>
+      <span class="tb-sep"></span>
+      <button id="fetch-btn" class="tb-btn" type="button"><svg class="tb-icon" viewBox="0 0 16 16" fill="none" stroke-width="2" aria-hidden="true"><path d="M8 1v9M4 6l4 4 4-4M2 13.5h12"/></svg>Fetch</button>
+      <button id="pull-btn" class="tb-btn" type="button"><svg class="tb-icon" viewBox="0 0 16 16" fill="none" stroke-width="2" aria-hidden="true"><path d="M8 2v11M3 8l5 5 5-5"/></svg>Pull</button>
+      <button id="push-btn" class="tb-btn" type="button"><svg class="tb-icon" viewBox="0 0 16 16" fill="none" stroke-width="2" aria-hidden="true"><path d="M8 14V3M3 8l5-5 5 5"/></svg>Push</button>
+      <button id="remotes-btn" class="tb-btn" type="button"><svg class="tb-icon" viewBox="0 0 16 16" fill="none" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="6" height="4.5"/><rect x="8.5" y="10" width="6" height="4.5"/><path d="M4.5 6v6.2h4"/></svg>Remotes</button>
+    </div>
+    <span class="tb-sep"></span>
+    <div class="tb-group">
+      <button id="refresh-btn" class="tb-btn icon-btn" type="button" aria-label="Refresh"><svg class="tb-icon" viewBox="0 0 16 16" fill="none" stroke-width="2" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3"/></svg></button>
+      <button id="log-btn" class="tb-btn" type="button" aria-pressed="false"><svg class="tb-icon" viewBox="0 0 16 16" fill="none" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M4 6l2 2-2 2M8 10h4"/></svg>Command log</button>
+      <button id="settings-btn" class="tb-btn icon-btn" type="button" aria-label="Settings"><svg class="tb-icon tb-icon-fill" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M13.23 6.67 L15.12 6.92 L15.12 9.08 L13.23 9.33 L12.64 10.76 L13.80 12.27 L12.27 13.80 L10.76 12.64 L9.33 13.23 L9.08 15.12 L6.92 15.12 L6.67 13.23 L5.24 12.64 L3.73 13.80 L2.20 12.27 L3.36 10.76 L2.77 9.33 L0.88 9.08 L0.88 6.92 L2.77 6.67 L3.36 5.24 L2.20 3.73 L3.73 2.20 L5.24 3.36 L6.67 2.77 L6.92 0.88 L9.08 0.88 L9.33 2.77 L10.76 3.36 L12.27 2.20 L13.80 3.73 L12.64 5.24 Z M8 5.6 A2.4 2.4 0 1 0 8 10.4 A2.4 2.4 0 1 0 8 5.6 Z"/></svg></button>
     </div>
     <div class="spacer"></div>
-    <div class="tb-group" id="remote-actions" hidden>
-      <button id="fetch-btn" class="tb-btn" type="button">Fetch</button>
-      <button id="pull-btn" class="tb-btn" type="button">↓ Pull</button>
-      <button id="push-btn" class="tb-btn" type="button">↑ Push</button>
-      <button id="remotes-btn" class="tb-btn" type="button">Remotes</button>
-    </div>
-    <div class="tb-group">
-      <button id="refresh-btn" class="tb-btn icon-btn" type="button" aria-label="Refresh">⟳</button>
-      <button id="log-btn" class="tb-btn" type="button" aria-pressed="false">Command log</button>
-      <button id="settings-btn" class="tb-btn icon-btn" type="button" aria-label="Settings">⚙</button>
+    <div class="branch-area" id="branch-area" hidden>
+      <span class="field-label">Branch:</span>
+      <button id="branch-btn" class="tb-btn branch-btn" type="button"><span class="label"></span><span class="caret">▼</span></button>
+      <span id="sync-info" class="sync-info"></span>
     </div>
     <div id="busy-bar" class="busy-bar" hidden></div>
   </header>
@@ -38,14 +43,21 @@
 
   <main class="layout" id="layout">
     <section id="welcome" class="welcome">
-      <img src="/img/logo-128.png" alt="" width="128" height="128">
-      <h1>GitThing</h1>
-      <p class="muted">A simple git client for your local repositories.</p>
-      <div class="welcome-actions">
-        <button id="welcome-open" class="btn primary" type="button">Open repository…</button>
-        <button id="welcome-init" class="btn" type="button">Initialize new repository…</button>
+      <div class="window" role="group" aria-labelledby="welcome-title">
+        <div class="titlebar"><img src="/img/logo-32.png" alt="" width="16" height="16"><span class="title" id="welcome-title">Welcome to GitThing</span></div>
+        <div class="welcome-body">
+          <img src="/img/logo-128.png" alt="" width="64" height="64">
+          <div class="welcome-text">
+            <h1>GitThing</h1>
+            <p>A simple git client for your local repositories.</p>
+            <div class="welcome-actions">
+              <button id="welcome-open" class="btn primary" type="button">Open repository…</button>
+              <button id="welcome-init" class="btn" type="button">Initialize new repository…</button>
+            </div>
+          </div>
+        </div>
+        <div id="welcome-recent" class="welcome-recent"></div>
       </div>
-      <div id="welcome-recent" class="welcome-recent"></div>
     </section>
 
     <aside class="sidebar" id="sidebar" hidden>
@@ -70,11 +82,14 @@
           </section>
         </div>
         <form class="commit-box" id="commit-form" autocomplete="off">
-          <textarea id="commit-msg" rows="3" placeholder="Commit message (Ctrl+Enter to commit)" spellcheck="true"></textarea>
-          <div class="commit-row">
-            <label class="check"><input type="checkbox" id="amend-check"> Amend last commit</label>
-            <button id="commit-btn" class="btn primary" type="submit">Commit</button>
-          </div>
+          <fieldset>
+            <legend>Commit</legend>
+            <textarea id="commit-msg" rows="3" placeholder="Commit message (Ctrl+Enter to commit)" spellcheck="true" aria-label="Commit message"></textarea>
+            <div class="commit-row">
+              <label class="check"><input type="checkbox" id="amend-check"> Amend last commit</label>
+              <button id="commit-btn" class="btn primary" type="submit">Commit</button>
+            </div>
+          </fieldset>
         </form>
       </div>
 
@@ -89,8 +104,8 @@
 
     <div class="splitter" id="sidebar-splitter" hidden></div>
 
-    <section class="content" id="content" hidden>
-      <div class="content-head" id="content-head">
+    <section class="content pane" id="content" hidden>
+      <div class="content-head pane-title" id="content-head">
         <div class="content-title" id="content-title"></div>
         <div class="content-tools">
           <span class="content-actions" id="content-actions"></span>
@@ -106,8 +121,8 @@
   </main>
 
   <div class="splitter horizontal" id="log-splitter" hidden></div>
-  <section class="log-panel" id="log-panel" hidden>
-    <header class="log-head">
+  <section class="log-panel pane" id="log-panel" hidden>
+    <header class="log-head pane-title">
       <strong>Command log</strong>
       <span class="muted log-info" id="log-info">ⓘ</span>
       <label class="check"><input type="checkbox" id="log-reads" checked> Read-only commands</label>
@@ -117,6 +132,13 @@
     </header>
     <div class="log-body" id="log-body"></div>
   </section>
+
+  <footer class="statusbar" id="statusbar">
+    <span class="sb-main" id="sb-main" role="status">Ready</span>
+    <span class="sb-branch" id="sb-branch" hidden></span>
+    <span class="sb-changes" id="sb-changes" hidden></span>
+    <span class="sb-git" id="sb-git" hidden></span>
+  </footer>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 </body>

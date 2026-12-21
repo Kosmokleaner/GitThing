@@ -36,7 +36,8 @@ behind every action.
   stdout and stderr.
 - Settings: UI and code font size, code font, tab size, show tabs (→),
   spaces (·) and line endings (CR / LF), line wrapping, diff context lines,
-  ignoring whitespace changes, and a light, dark or automatic theme.
+  ignoring whitespace changes, and the theme: Win2k Light (default),
+  Win2k Dark, Modern Light or Modern Dark.
 - ASCII and Unicode everywhere: file names, branch names, commit messages and
   file content. Control characters, invisible characters (such as zero-width
   spaces), bidirectional-override characters and invalid UTF-8 are always
@@ -162,6 +163,9 @@ src/shared/             modules used by both the server and the browser:
   parse.js, diff.js     parsers for git's porcelain and diff output
   format.js             shell-style quoting for display
 public/                 the web UI (plain HTML, CSS and JavaScript modules)
+  css/modern.css        the Modern theme (light and dark)
+  css/win2k.css         the Win2k theme (light and dark)
+  js/theme-boot.js      picks the theme's stylesheet before the page is drawn
 assets/                 original artwork (the full-size logo); not served
 test/                   tests (node:test), including end-to-end tests with real git
 scripts/test.js         test runner

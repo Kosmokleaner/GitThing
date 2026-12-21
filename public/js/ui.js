@@ -4,6 +4,29 @@
 import { escapeHtml } from './render.js';
 
 /** Tiny DOM helper: h('div', { class: 'x', onclick }, child1, 'text'). */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+// Small button icons on a 12 x 12 grid, drawn with 2px strokes so they stay crisp.
+const ICONS = {
+  plus: ['M6 2v8M2 6h8'],
+  minus: ['M2 6h8'],
+  check: ['M2 6.5l2.75 2.75L10 3.5'],
+  undo: ['M5 1.75 1.75 5 5 8.25', 'M2.25 5H7a3 3 0 0 1 3 3v2.5'],
+};
+
+/** An inline SVG icon (decorative: the button carries the accessible name). */
+export function icon(name) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('class', `icon icon-${name}`);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {

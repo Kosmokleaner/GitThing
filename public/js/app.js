@@ -7,12 +7,13 @@ import { api, onBusyChange } from './api.js';
 import { fileDisplayPath, renderDiffHtml } from './diffview.js';
 import { createLogPanel } from './logpanel.js';
 import { relativeTime, splitPath } from './render.js';
-import { applySettings, loadSettings, onSystemThemeChange, saveSettings, settingsDialog } from './settings.js';
+import { applySettings, loadSettings, saveSettings, settingsDialog } from './settings.js';
 import {
   confirmDialog,
   copyText,
   h,
   hideTip,
+  icon,
   makeSplitter,
   openDialog,
   promptDialog,
@@ -301,6 +302,35 @@ function showLayout(hasRepo) {
   $('content').hidden = !hasRepo;
   $('branch-area').hidden = !hasRepo;
   $('remote-actions').hidden = !hasRepo;
+  renderStatusBar();
+}
+
+/** Window title bar and status bar: repository, branch, sync state, change count, git version. */
+function renderStatusBar() {
+  const d = state.repo && state.data && state.data.isRepo ? state.data : null;
+  const b = d && d.branch;
+  let branch = '';
+  if (b) branch = b.detached ? `detached at ${b.oid ? b.oid.slice(0, 7) : '?'}` : b.head;
+  $('window-title').textContent = d ? `GitThing - ${basename(state.repo)} [${branch}]` : 'GitThing';
+
+  const sbBranch = $('sb-branch');
+  sbBranch.hidden = !b;
+  if (b) {
+    let sync = '';
+    if (b.upstream) sync = `  ↑${b.ahead} ↓${b.behind}`;
+    else if (!b.detached && !b.unborn) sync = '  (not published)';
+    sbBranch.textContent = branch + sync;
+  }
+  const sbChanges = $('sb-changes');
+  sbChanges.hidden = !d;
+  if (d) {
+    const n = new Set([...d.files.staged, ...d.files.unstaged, ...d.files.conflicts].map((f) => f.path)).size;
+    sbChanges.textContent = n === 0 ? 'No changes' : n === 1 ? '1 change' : `${n} changes`;
+  }
+  const sbGit = $('sb-git');
+  const version = state.info && state.info.gitVersion;
+  sbGit.hidden = !version;
+  if (version) sbGit.textContent = String(version).replace(/^git version\s*/, 'git ');
 }
 
 function renderAll() {
@@ -314,7 +344,8 @@ function renderWelcome() {
   box.textContent = '';
   const recent = getRecent();
   if (!recent.length) return;
-  box.append(h('h2', {}, 'Recent repositories'));
+  const list = h('div', { class: 'list' });
+  box.append(h('h2', {}, 'Recent repositories:'), list);
   for (const p of recent) {
     const btn = h(
       'button',
@@ -323,7 +354,7 @@ function renderWelcome() {
       h('span', { class: 'path' }, p),
     );
     setTip(btn, readTip([QUERIES.resolve(), QUERIES.status(), QUERIES.remotes()], p));
-    box.append(btn);
+    list.append(btn);
   }
 }
 
@@ -334,6 +365,7 @@ function setDisabled(el, disabled) {
 function renderHeader() {
   const repoLabel = $('repo-btn').querySelector('.label');
   repoLabel.textContent = state.repo ? basename(state.repo) : 'Open repository…';
+  renderStatusBar();
 
   const d = state.data;
   if (!d || !d.isRepo) {
@@ -450,22 +482,22 @@ function rowButtons(section, f) {
   };
   if (section === 'staged') {
     const p = unstageParams([f]);
-    return [btn('−', 'Unstage', actionTip('unstage', p, { title: 'Unstage', desc: 'Moves this file back to the unstaged changes. Your edits stay in the file.' }), () => runAction('unstage', p))];
+    return [btn(icon('minus'), 'Unstage', actionTip('unstage', p, { title: 'Unstage', desc: 'Moves this file back to the unstaged changes. Your edits stay in the file.' }), () => runAction('unstage', p))];
   }
   if (section === 'conflicts') {
     const p = { paths: [f.path] };
-    return [btn('+', 'Mark resolved', actionTip('stage', p, { title: 'Mark as resolved', desc: 'Stages the file to record that its conflict is resolved.' }), () => runAction('stage', p))];
+    return [btn(icon('check'), 'Mark resolved', actionTip('stage', p, { title: 'Mark as resolved', desc: 'Stages the file to record that its conflict is resolved.' }), () => runAction('stage', p))];
   }
   const d = discardParams([f]);
   const s = { paths: [f.path] };
   return [
-    btn('↶', 'Discard changes', actionTip('discard', d, {
+    btn(icon('undo'), 'Discard changes', actionTip('discard', d, {
       title: 'Discard changes',
       desc: f.untracked
         ? 'Deletes this new (untracked) file.'
         : 'Throws away the unstaged changes in this file and restores the staged or last committed version.',
     }), () => discard([f])),
-    btn('+', 'Stage', actionTip('stage', s, { title: 'Stage', desc: "Adds this file's changes to the next commit." }), () => runAction('stage', s)),
+    btn(icon('plus'), 'Stage', actionTip('stage', s, { title: 'Stage', desc: "Adds this file's changes to the next commit." }), () => runAction('stage', s)),
   ];
 }
 
@@ -479,13 +511,13 @@ function renderSectionActions(section, box, files) {
     box.append(b);
   };
   if (section === 'staged') {
-    btn('−', 'Unstage all', actionTip('unstageAll', {}, { title: 'Unstage all', desc: 'Moves every staged file back to the unstaged changes. Your edits stay in the files.' }), () => runAction('unstageAll'));
+    btn(icon('minus'), 'Unstage all', actionTip('unstageAll', {}, { title: 'Unstage all', desc: 'Moves every staged file back to the unstaged changes. Your edits stay in the files.' }), () => runAction('unstageAll'));
   } else if (section === 'unstaged') {
-    btn('↶', 'Discard all', actionTip('discard', discardParams(files), {
+    btn(icon('undo'), 'Discard all', actionTip('discard', discardParams(files), {
       title: 'Discard all changes',
       desc: 'Throws away every unstaged change and deletes new (untracked) files.',
     }), () => discard(files));
-    btn('+', 'Stage all', actionTip('stageAll', {}, { title: 'Stage all', desc: 'Adds all changes, including new and deleted files, to the next commit.' }), () => runAction('stageAll'));
+    btn(icon('plus'), 'Stage all', actionTip('stageAll', {}, { title: 'Stage all', desc: 'Adds all changes, including new and deleted files, to the next commit.' }), () => runAction('stageAll'));
   }
 }
 
@@ -1713,9 +1745,9 @@ function wire() {
     const p = repoFromHash();
     if (p && p !== state.repo) openRepo(p);
   });
-  onSystemThemeChange(() => applySettings(settings));
   onBusyChange((n) => {
     $('busy-bar').hidden = n === 0;
+    $('sb-main').textContent = n === 0 ? 'Ready' : 'Working…';
   });
 }
 

@@ -1,4 +1,4 @@
-/* GitThing styles. Plain CSS, tested in Chromium and WebKit (Safari). */
+/* GitThing styles: the "Modern" theme (light and dark). Plain CSS, tested in Chromium and WebKit (Safari). */
 
 :root {
   --ui-font-size: 13px;
@@ -147,7 +147,7 @@ code, pre, .mono { font-family: var(--code-font); }
 .brand { display: flex; align-items: center; gap: 0.4em; font-weight: 600; margin-right: 0.3em; }
 .brand img { border-radius: 50%; }
 .repo-btn .label { max-width: 28em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.caret { color: var(--muted); font-size: 0.8em; }
+.caret { color: var(--muted); font-size: 0.6em; }
 .branch-area { display: flex; align-items: center; gap: 0.4em; }
 .branch-btn .label { max-width: 22em; overflow: hidden; text-overflow: ellipsis; }
 .branch-btn .icon { color: var(--muted); }
@@ -240,7 +240,7 @@ code, pre, .mono { font-family: var(--code-font); }
 .file-list:empty::after { content: "No files"; display: block; padding: 0.3em 0.9em; color: var(--muted); font-size: 0.92em; }
 .file {
   display: flex; align-items: center; gap: 0.5em;
-  padding: 0.18em 0.6em 0.18em 0.9em; cursor: default; user-select: none; white-space: nowrap;
+  height: 1.8em; padding: 0 0.6em 0 0.9em; cursor: default; user-select: none; white-space: nowrap;
 }
 .file:hover { background: var(--bg-hover); }
 .file.selected { background: var(--bg-selected); }
@@ -251,9 +251,11 @@ code, pre, .mono { font-family: var(--code-font); }
 .file .row-actions { display: none; gap: 0.15em; margin-left: auto; }
 .file:hover .row-actions { display: flex; }
 .row-btn {
-  border: 0; background: none; cursor: pointer; padding: 0 0.35em; border-radius: 4px;
-  color: var(--muted); font-size: 1.05em; line-height: 1.3;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.6em; height: 1.45em; padding: 0;
+  border: 0; background: none; cursor: pointer; border-radius: 4px; color: var(--muted);
 }
+.row-btn .icon { width: 0.9em; height: 0.9em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .row-btn:hover { background: var(--bg-selected-strong); color: var(--text); }
 
 .st {
@@ -520,3 +522,35 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .toast .msg code { font-size: 0.92em; }
 .toast .close { border: 0; background: none; cursor: pointer; color: var(--muted); }
 .toast .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
+
+/* ---------- markup shared with the Win2k theme ---------- */
+/* Win2k-only chrome: window title bars, toolbar separators, field labels. */
+body > .titlebar, .window > .titlebar, .tb-sep, .branch-area .field-label { display: none; }
+/* Toolbar order: name, repository, branch, then the actions on the right. */
+.topbar > .brand { order: 0; }
+.topbar > .repo-btn { order: 1; }
+.topbar > .branch-area { order: 2; }
+.topbar > .spacer { order: 3; }
+.topbar > #remote-actions { order: 4; }
+.topbar > .tb-group:not(#remote-actions) { order: 5; }
+.topbar > .busy-bar { order: 6; }
+.branch-btn::before { content: "⎇"; color: var(--muted); }
+.tb-icon { width: 14px; height: 14px; flex: none; }
+.tb-icon path, .tb-icon rect, .tb-icon circle { stroke: currentColor; }
+.tb-icon-fill path { fill: currentColor; stroke: none; }
+
+.welcome .window, .welcome-body, .welcome-text { display: flex; flex-direction: column; align-items: center; gap: 0.6em; }
+.welcome-body { text-align: center; }
+.welcome-body img { width: 128px; height: 128px; }
+.welcome-text p { margin: 0; color: var(--muted); }
+
+.commit-box fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 0.5em; }
+.commit-box legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.statusbar {
+  display: flex; gap: 1.5em; padding: 0.2em 0.8em; flex: none;
+  border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--muted); font-size: 0.9em;
+}
+.statusbar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .sb-main { flex: 1; }
+.statusbar .sb-main.error { color: var(--danger); }

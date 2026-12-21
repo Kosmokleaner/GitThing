@@ -4,10 +4,22 @@
 import { renderCode } from './render.js';
 import { h, openDialog } from './ui.js';
 
-const KEY = 'gitthing.settings.v1';
+// v2 stores only the settings that differ from DEFAULTS, so a changed
+// default reaches everyone who never picked that setting.
+const KEY = 'gitthing.settings.v2';
+const OLD_KEY = 'gitthing.settings.v1';
+
+// Each theme is a look (its own stylesheet, css/<look>.css) in light or dark.
+// theme-boot.js picks the stylesheet before the page is drawn: keep it in step.
+export const THEMES = [
+  { id: 'modern-light', label: 'Modern Light' },
+  { id: 'modern-dark', label: 'Modern Dark' },
+  { id: 'win2k-light', label: 'Win2k Light' },
+  { id: 'win2k-dark', label: 'Win2k Dark' },
+];
 
 export const DEFAULTS = {
-  theme: 'auto', // auto | light | dark
+  theme: 'win2k-light', // one of THEMES
   uiFontSize: 13,
   codeFontSize: 13,
   codeFont: '',
@@ -34,13 +46,19 @@ const LIMITS = {
 };
 
 export function loadSettings() {
-  let stored = {};
+  return sanitize({ ...DEFAULTS, ...readStored() });
+}
+
+function readStored() {
   try {
-    stored = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+    const v2 = localStorage.getItem(KEY);
+    if (v2 !== null) return JSON.parse(v2) || {};
+    // Version 1 saved every setting, so its theme was usually just the old
+    // default; sanitize() maps it to a current theme.
+    return JSON.parse(localStorage.getItem(OLD_KEY) || '{}') || {};
   } catch {
-    stored = {};
+    return {};
   }
-  return sanitize({ ...DEFAULTS, ...stored });
 }
 
 function sanitize(s) {
@@ -59,24 +77,29 @@ function sanitize(s) {
     }
     out[k] = v;
   }
-  if (!['auto', 'light', 'dark'].includes(out.theme)) out.theme = 'auto';
+  if (!THEMES.some((t) => t.id === out.theme)) out.theme = out.theme === 'dark' ? 'win2k-dark' : DEFAULTS.theme;
   return out;
 }
 
 export function saveSettings(s) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    const changed = {};
+    for (const k of Object.keys(DEFAULTS)) if (s[k] !== DEFAULTS[k]) changed[k] = s[k];
+    localStorage.setItem(KEY, JSON.stringify(changed));
+    localStorage.removeItem(OLD_KEY);
   } catch {
     // storage may be unavailable (private mode); settings stay in memory
   }
 }
 
-const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-
 export function applySettings(s) {
   const root = document.documentElement;
-  const dark = s.theme === 'dark' || (s.theme === 'auto' && darkQuery && darkQuery.matches);
-  root.dataset.theme = dark ? 'dark' : 'light';
+  const [look, mode] = s.theme.split('-');
+  root.dataset.look = look;
+  root.dataset.theme = mode;
+  const link = document.getElementById('theme-css');
+  const href = `/css/${look}.css`;
+  if (link && link.getAttribute('href') !== href) link.setAttribute('href', href);
   root.style.setProperty('--ui-font-size', `${s.uiFontSize}px`);
   root.style.setProperty('--code-font-size', `${s.codeFontSize}px`);
   root.style.setProperty('--tab-size', String(s.tabSize));
@@ -102,10 +125,6 @@ function cssFontList(input) {
     .filter(Boolean)
     .map((f) => (/^[a-zA-Z-]+$/.test(f) ? f : `"${f}"`))
     .join(', ');
-}
-
-export function onSystemThemeChange(fn) {
-  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', fn);
 }
 
 const SAMPLE_LINES = [
@@ -151,7 +170,7 @@ export function settingsDialog(current) {
       const theme = h(
         'select',
         { id: 's-theme' },
-        ...['auto', 'light', 'dark'].map((t) => h('option', { value: t, selected: draft.theme === t }, t[0].toUpperCase() + t.slice(1))),
+        ...THEMES.map((t) => h('option', { value: t.id, selected: draft.theme === t.id }, t.label)),
       );
       theme.addEventListener('change', () => {
         draft.theme = theme.value;
