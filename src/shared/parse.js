@@ -112,8 +112,30 @@ export function groupStatus(entries) {
       unstaged.push({ path: e.path, status: e.y, untracked: false });
     }
   }
-  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const byPath = (a, b) => comparePaths(a.path, b.path);
   return { staged: staged.sort(byPath), unstaged: unstaged.sort(byPath), conflicts: conflicts.sort(byPath) };
+}
+
+const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+/**
+ * Compare two repository paths ("/"-separated) the way a file explorer
+ * lists them: at every folder level, sub-folders come before files.
+ * Names compare case-insensitively, with numbers in numeric order
+ * ("v2" before "v10"); exact ties fall back to code-unit order so the
+ * result is always deterministic.
+ */
+export function comparePaths(a, b) {
+  const pa = a.split('/');
+  const pb = b.split('/');
+  const n = Math.min(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const aIsDir = i < pa.length - 1;
+    const bIsDir = i < pb.length - 1;
+    if (aIsDir !== bIsDir) return aIsDir ? -1 : 1;
+    if (pa[i] !== pb[i]) return nameCollator.compare(pa[i], pb[i]) || (pa[i] < pb[i] ? -1 : 1);
+  }
+  return pa.length - pb.length;
 }
 
 /** Format string for `git for-each-ref` matching parseBranches(). */

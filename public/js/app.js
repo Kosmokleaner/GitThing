@@ -66,24 +66,37 @@ const unquotePlaceholders = (line) => line.replace(/(["'])(<[^"'<>]+>)\1/g, '$2'
  * Tooltip source for an action from shared/actions.js.
  * `params` may be a function so the preview follows live input.
  */
-function actionTip(name, params, { title, note } = {}) {
+function actionTip(name, params, { title, desc, note } = {}) {
   return () => {
     const p = previewAction(name, typeof params === 'function' ? params() : params || {}, ctx());
-    if (!p.ok) return { title: title || ACTIONS[name].label, error: p.error };
+    if (!p.ok) return { title: title || ACTIONS[name].label, desc, error: p.error };
     return {
-      title: title || 'Runs:',
-      lines: p.lines.map(unquotePlaceholders),
+      // Menu items already show their name, so only toolbar/row buttons pass desc.
+      title: title || (desc ? ACTIONS[name].label : undefined),
+      desc,
       note: note || (ACTIONS[name].destructive ? 'Asks for confirmation first. This cannot be undone.' : undefined),
+      cmdLabel: 'Runs:',
+      lines: p.lines.map(unquotePlaceholders),
     };
   };
 }
 
-/** Tooltip source for read-only commands. */
-function readTip(argsList, note) {
-  return () => ({ title: 'Runs (read-only):', lines: argsList.map(git), note });
+/**
+ * Tooltip source for read-only commands. The second argument is either a
+ * note string or { title, desc, note } to name and describe the control.
+ */
+function readTip(argsList, opts) {
+  const { title, desc, note } = typeof opts === 'string' ? { note: opts } : opts || {};
+  return () => {
+    return { title, desc, note, cmdLabel: 'Runs (read-only):', lines: argsList.map(git) };
+  };
 }
 
-const noGitTip = (note) => () => ({ title: 'No git command', note });
+/** Tooltip for a menu item that runs no git command. */
+const noGitTip = (desc) => () => ({ desc, noCmd: true });
+
+/** Tooltip for a control that runs no git command: its name and what it does. */
+const infoTip = (title, desc, note) => () => ({ title, desc, note, noCmd: true });
 
 function showError(err) {
   const message = err && err.message ? err.message : String(err);
@@ -437,17 +450,22 @@ function rowButtons(section, f) {
   };
   if (section === 'staged') {
     const p = unstageParams([f]);
-    return [btn('−', 'Unstage', actionTip('unstage', p, { title: 'Unstage — runs:' }), () => runAction('unstage', p))];
+    return [btn('−', 'Unstage', actionTip('unstage', p, { title: 'Unstage', desc: 'Moves this file back to the unstaged changes. Your edits stay in the file.' }), () => runAction('unstage', p))];
   }
   if (section === 'conflicts') {
     const p = { paths: [f.path] };
-    return [btn('+', 'Mark resolved', actionTip('stage', p, { title: 'Mark as resolved — runs:' }), () => runAction('stage', p))];
+    return [btn('+', 'Mark resolved', actionTip('stage', p, { title: 'Mark as resolved', desc: 'Stages the file to record that its conflict is resolved.' }), () => runAction('stage', p))];
   }
   const d = discardParams([f]);
   const s = { paths: [f.path] };
   return [
-    btn('↶', 'Discard changes', actionTip('discard', d, { title: 'Discard changes — runs:' }), () => discard([f])),
-    btn('+', 'Stage', actionTip('stage', s, { title: 'Stage — runs:' }), () => runAction('stage', s)),
+    btn('↶', 'Discard changes', actionTip('discard', d, {
+      title: 'Discard changes',
+      desc: f.untracked
+        ? 'Deletes this new (untracked) file.'
+        : 'Throws away the unstaged changes in this file and restores the staged or last committed version.',
+    }), () => discard([f])),
+    btn('+', 'Stage', actionTip('stage', s, { title: 'Stage', desc: "Adds this file's changes to the next commit." }), () => runAction('stage', s)),
   ];
 }
 
@@ -461,10 +479,13 @@ function renderSectionActions(section, box, files) {
     box.append(b);
   };
   if (section === 'staged') {
-    btn('−', 'Unstage all', actionTip('unstageAll', {}, { title: 'Unstage all — runs:' }), () => runAction('unstageAll'));
+    btn('−', 'Unstage all', actionTip('unstageAll', {}, { title: 'Unstage all', desc: 'Moves every staged file back to the unstaged changes. Your edits stay in the files.' }), () => runAction('unstageAll'));
   } else if (section === 'unstaged') {
-    btn('↶', 'Discard all', actionTip('discard', discardParams(files), { title: 'Discard all changes — runs:' }), () => discard(files));
-    btn('+', 'Stage all', actionTip('stageAll', {}, { title: 'Stage all — runs:' }), () => runAction('stageAll'));
+    btn('↶', 'Discard all', actionTip('discard', discardParams(files), {
+      title: 'Discard all changes',
+      desc: 'Throws away every unstaged change and deletes new (untracked) files.',
+    }), () => discard(files));
+    btn('+', 'Stage all', actionTip('stageAll', {}, { title: 'Stage all', desc: 'Adds all changes, including new and deleted files, to the next commit.' }), () => runAction('stageAll'));
   }
 }
 
@@ -651,7 +672,7 @@ function diffTip(section, f) {
       context: settings.contextLines,
       ignoreWhitespace: settings.ignoreWhitespace,
     });
-    return { title: 'Runs (read-only):', lines: [git(args)] };
+    return { cmdLabel: 'Runs (read-only):', lines: [git(args)] };
   };
 }
 
@@ -1112,7 +1133,7 @@ async function openBranchMenu() {
       hint: b.track.replace(/[[\]]/g, '') || (b.upstream ? '' : 'local only'),
       tip: b.current
         ? () => ({ title: 'Current branch', note: b.upstream ? `Tracks ${b.upstream}` : 'No upstream branch' })
-        : actionTip('switchBranch', { name: b.name }, { title: 'Switch to this branch — runs:' }),
+        : actionTip('switchBranch', { name: b.name }, { title: 'Switch to this branch' }),
       run: () => {
         if (!b.current) runAction('switchBranch', { name: b.name }, { success: `Switched to ${b.name}.` });
       },
@@ -1128,8 +1149,8 @@ async function openBranchMenu() {
         label: r.name,
         hint: exists ? `local: ${local}` : '',
         tip: exists
-          ? actionTip('switchBranch', { name: local }, { title: `Switch to the existing local branch "${local}" — runs:` })
-          : actionTip('trackRemoteBranch', { remoteBranch: r.name }, { title: 'Create a local tracking branch — runs:' }),
+          ? actionTip('switchBranch', { name: local }, { title: `Switch to the existing local branch "${local}"` })
+          : actionTip('trackRemoteBranch', { remoteBranch: r.name }, { title: 'Create a local tracking branch' }),
         run: () =>
           exists
             ? runAction('switchBranch', { name: local }, { success: `Switched to ${local}.` })
@@ -1272,7 +1293,8 @@ function folderPicker(body, { start }) {
   const status = h('div', { class: 'muted' });
   let listing = null;
   let onChange = () => {};
-  setTip(go, noGitTip('Lists the folder (no git command).'));
+  setTip(go, infoTip('Go', 'Shows the folder typed in the box.'));
+  setTip(up, infoTip('Parent folder', 'Goes up one folder.'));
 
   async function browse(p) {
     status.textContent = 'Loading…';
@@ -1460,21 +1482,40 @@ let logPanel = null;
 function wire() {
   $('repo-btn').addEventListener('click', openRepoMenu);
   setTip($('repo-btn'), () =>
-    state.repo ? { title: 'Repository', note: state.repo } : { title: 'Open or create a repository' },
+    state.repo
+      ? { title: 'Repository', desc: 'The open repository. Click to open another one, pick a recent one or close it.', note: state.repo, noCmd: true }
+      : { title: 'Open repository', desc: 'Opens a git repository from a folder, or creates a new one.', noCmd: true },
   );
   $('welcome-open').addEventListener('click', openRepoDialog);
   $('welcome-init').addEventListener('click', initRepoDialog);
   setTip($('welcome-init'), actionTip('init', { path: '<folder>' }));
 
   $('branch-btn').addEventListener('click', openBranchMenu);
-  setTip($('branch-btn'), readTip([QUERIES.branches()], 'Lists branches. Pick one to switch.'));
+  setTip($('branch-btn'), () => {
+    const b = state.data && state.data.branch;
+    let desc = 'Shows the branch you are on. Click to switch to another branch, or to create or delete one.';
+    if (b && b.detached) desc = 'No branch is checked out (detached HEAD). Click to switch to a branch or create one here.';
+    else if (b && b.unborn) desc = `You are on ${b.head}, which has no commits yet. Click to see or create branches.`;
+    return readTip([QUERIES.branches()], { title: 'Current branch', desc })();
+  });
   setTip($('sync-info'), () => {
     const b = state.data && state.data.branch;
     if (!b) return null;
-    if (b.upstream) return { title: `Tracking ${b.upstream}`, note: `${b.ahead} commit(s) to push, ${b.behind} to pull (as of the last fetch).` };
-    return { title: 'No upstream branch', note: 'Push once to publish this branch and set its upstream.' };
+    if (b.upstream) {
+      return {
+        title: `↑ ${b.ahead} to push · ↓ ${b.behind} to pull`,
+        desc: `Compared with ${b.upstream}. ↑ counts your commits that are not on the remote yet; ↓ counts commits on the remote that you do not have yet.`,
+        note: 'As of the last fetch. Fetch to update these numbers.',
+      };
+    }
+    return { title: 'Not published', desc: 'This branch has no upstream branch on a remote yet. Push once to publish it and start tracking it.' };
   });
 
+  const REMOTE_DESC = {
+    fetch: 'Downloads new commits and branches from all remotes. Your files and current branch stay unchanged; Pull afterwards to bring the changes in.',
+    pull: 'Downloads new commits from the upstream branch and brings them into your current branch, updating your files.',
+    push: 'Uploads your new commits on this branch to the remote. The first push of a new branch also sets its upstream.',
+  };
   const remoteBtn = (id, action, success) => {
     $(id).addEventListener('click', () => {
       if ($(id).getAttribute('aria-disabled') === 'true') {
@@ -1484,18 +1525,25 @@ function wire() {
       }
       runAction(action, {}, { success });
     });
-    setTip($(id), actionTip(action, {}));
+    setTip($(id), actionTip(action, {}, { desc: REMOTE_DESC[action] }));
   };
   remoteBtn('fetch-btn', 'fetch', 'Fetched.');
   remoteBtn('pull-btn', 'pull', 'Pulled.');
   remoteBtn('push-btn', 'push', 'Pushed.');
   $('remotes-btn').addEventListener('click', remotesDialog);
-  setTip($('remotes-btn'), readTip([QUERIES.remotes()], 'Shows, adds and removes remotes.'));
+  setTip($('remotes-btn'), readTip([QUERIES.remotes()], {
+    title: 'Remotes',
+    desc: 'Shows, adds and removes the remote repositories (for example on GitHub) that this one fetches from and pushes to.',
+  }));
 
   $('refresh-btn').addEventListener('click', () => refresh());
-  setTip($('refresh-btn'), readTip([QUERIES.status(), QUERIES.remotes()]));
+  setTip($('refresh-btn'), readTip([QUERIES.status(), QUERIES.remotes()], {
+    title: 'Refresh',
+    desc: 'Reloads the file lists, branch and history from disk. Does not contact any remote.',
+    note: 'GitThing also refreshes when you come back to this window.',
+  }));
   $('log-btn').addEventListener('click', () => setLogVisible(!settings.logVisible));
-  setTip($('log-btn'), noGitTip('Shows every git command GitThing runs (Ctrl+`).'));
+  setTip($('log-btn'), infoTip('Command log', 'Shows or hides the panel that lists every git command GitThing runs, with its output.', 'Shortcut: Ctrl+`'));
   $('log-close').addEventListener('click', () => setLogVisible(false));
   $('settings-btn').addEventListener('click', async () => {
     const result = await settingsDialog(settings);
@@ -1505,17 +1553,21 @@ function wire() {
       if (needsReload) reloadView();
     }
   });
-  setTip($('settings-btn'), noGitTip('Font sizes, tab size, whitespace display, theme.'));
+  setTip($('settings-btn'), infoTip('Settings', 'Font sizes, code font, tab size, whitespace markers and theme.'));
 
   $('ws-toggle').addEventListener('click', () => {
     const on = !(settings.showTabs && settings.showEol && settings.showSpaces);
     updateSettings({ showTabs: on, showEol: on, showSpaces: on }, { rerender: true });
   });
-  setTip($('ws-toggle'), noGitTip('Show or hide tabs (→), spaces (·) and line endings (CR / LF).'));
+  setTip($('ws-toggle'), () => ({
+    title: settings.showTabs || settings.showSpaces || settings.showEol ? 'Hide whitespace' : 'Show whitespace',
+    desc: 'Shows or hides tabs (→), spaces (·) and line endings (CR / LF) in the code view.',
+    noCmd: true,
+  }));
   $('font-dec').addEventListener('click', () => updateSettings({ codeFontSize: Math.max(8, settings.codeFontSize - 1) }));
   $('font-inc').addEventListener('click', () => updateSettings({ codeFontSize: Math.min(36, settings.codeFontSize + 1) }));
-  setTip($('font-dec'), () => ({ title: 'Smaller code font', note: `Currently ${settings.codeFontSize}px` }));
-  setTip($('font-inc'), () => ({ title: 'Larger code font', note: `Currently ${settings.codeFontSize}px` }));
+  setTip($('font-dec'), () => ({ title: 'Smaller code font', desc: 'Makes the code text smaller.', note: `Currently ${settings.codeFontSize}px`, noCmd: true }));
+  setTip($('font-inc'), () => ({ title: 'Larger code font', desc: 'Makes the code text larger.', note: `Currently ${settings.codeFontSize}px`, noCmd: true }));
   updateWsToggle();
 
   // tabs
@@ -1558,12 +1610,22 @@ function wire() {
   setTip($('commit-btn'), () => {
     const d = state.data;
     const p = previewAction('commit', commitParams(), ctx());
-    if (!p.ok) return { title: 'Commit', error: p.error };
-    if (d && !d.files.staged.length && !$('amend-check').checked) return { title: 'Commit', error: 'Nothing staged yet.', lines: p.lines };
-    return { title: 'Runs:', lines: p.lines, note: 'Ctrl+Enter (⌘+Enter) in the message box also commits.' };
+    const desc = 'Records the staged changes as a new commit with this message.';
+    if (!p.ok) return { title: 'Commit', desc, error: p.error };
+    if (d && !d.files.staged.length && !$('amend-check').checked) {
+      return { title: 'Commit', desc, error: 'Nothing staged yet.', cmdLabel: 'Runs:', lines: p.lines };
+    }
+    return {
+      title: 'Commit',
+      desc,
+      note: 'Ctrl+Enter (⌘+Enter) in the message box also commits.',
+      cmdLabel: 'Runs:',
+      lines: p.lines,
+    };
   });
   setTip($('amend-check').parentElement, actionTip('commit', () => ({ ...commitParams(), amend: true }), {
-    title: 'Amend — replaces the last commit. Runs:',
+    title: 'Amend last commit',
+    desc: 'Replaces the last commit with one that also has the staged changes. Fills in the last message so you can edit it.',
   }));
 
   // history
@@ -1571,7 +1633,10 @@ function wire() {
     state.history.all = $('history-all').checked;
     loadHistory(true);
   });
-  setTip($('history-all').parentElement, readTip([QUERIES.log({ all: true })]));
+  setTip($('history-all').parentElement, readTip([QUERIES.log({ all: true })], {
+    title: 'All branches',
+    desc: 'Shows commits from every local and remote branch, not just the current one.',
+  }));
   const commitList = $('commit-list');
   commitList.addEventListener('click', (e) => {
     const li = e.target.closest('.commit');

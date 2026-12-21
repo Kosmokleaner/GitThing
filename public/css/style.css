@@ -448,9 +448,16 @@ body.ws-eol .eol { display: inline-block; }
   pointer-events: none; font-size: 0.92em;
 }
 :root[data-theme="dark"] .cmdtip { background: #e6edf3; color: #1f2328; }
-.cmdtip .tip-title { font-weight: 600; margin-bottom: 0.25em; }
-.cmdtip pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: var(--code-font-size); }
-.cmdtip .tip-note { margin-top: 0.35em; opacity: 0.8; }
+.cmdtip .tip-title { font-weight: 600; }
+.cmdtip .tip-title + * { margin-top: 0.2em; }
+.cmdtip .tip-desc { max-width: 34em; }
+.cmdtip .tip-note { margin-top: 0.3em; opacity: 0.85; max-width: 34em; }
+.cmdtip .tip-error { margin-top: 0.3em; }
+/* The git command is detail: last, smaller and fainter. */
+.cmdtip .tip-cmd { margin-top: 0.45em; opacity: 0.62; font-size: 0.9em; }
+.cmdtip .tip-cmd:first-child { margin-top: 0; }
+.cmdtip .tip-label { margin-bottom: 0.1em; }
+.cmdtip pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: calc(var(--code-font-size) * 0.9); }
 .cmdtip .tip-error { color: #ff8182; }
 :root[data-theme="dark"] .cmdtip .tip-error { color: #cf222e; }
 

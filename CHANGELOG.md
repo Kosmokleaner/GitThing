@@ -6,6 +6,21 @@ All notable changes to GitThing are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- File lists and the files of a commit list folders before files at every
+  level, like a file explorer. Names sort case-insensitively, with numbers in
+  numeric order.
+- Tooltips name the control and say what it does first. The git command
+  comes last, smaller and fainter.
+
+### Added
+
+- Names and plain-language descriptions for every icon-only control: Refresh,
+  Settings, ¶ (whitespace), A−/A+, the row and section buttons, the ↑/↓
+  counts, the branch button, the log panel's ✕ and the toast ✕. Fetch, Pull
+  and Push now say what they do.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
