@@ -269,7 +269,51 @@ input[type="text"], input[type="number"], input[type="search"], input:not([type]
   padding: 0.35em 0.5em;
 }
 
-/* ---------- toolbar ---------- */
+/* ---------- menu bar (replaces the toolbar in this theme) ---------- */
+.menubar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 1px 2px;
+  margin: 0 2px;
+  border-bottom: 1px solid var(--sh);
+  box-shadow: 0 1px 0 var(--hi);
+  user-select: none;
+  flex: none;
+}
+.menubar-item {
+  padding: 0.15em 0.55em;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text);
+  cursor: default;
+}
+.menubar-item:focus { outline: none; }
+.menubar-item:focus-visible { outline: 1px dotted var(--text); outline-offset: -3px; }
+/* Hover: a thin raised edge. Open: a thin sunken edge, as in Windows 2000. */
+.menubar-item:hover { border-color: var(--hi) var(--sh) var(--sh) var(--hi); }
+.menubar-item[aria-expanded="true"] { border-color: var(--sh) var(--hi) var(--hi) var(--sh); padding: calc(0.15em + 1px) calc(0.55em - 1px) calc(0.15em - 1px) calc(0.55em + 1px); }
+.menubar-item[aria-disabled="true"] { color: var(--sh); text-shadow: 1px 1px 0 var(--hi); }
+.menubar-item[aria-disabled="true"]:hover { border-color: transparent; }
+/* Access keys are underlined while Alt is held or a menu was opened from the keyboard. */
+.show-keys .menubar-item .key { text-decoration: underline; }
+/* Busy: blocks marching along the bottom of the menu bar. */
+body.busy .menubar::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 3px;
+  background-image: repeating-linear-gradient(to right, var(--title1) 0 8px, transparent 8px 10px);
+  background-size: 30% 100%;
+  background-repeat: no-repeat;
+  animation: busy 1.2s steps(24) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.busy .menubar::after { animation: none; background-size: 100% 100%; opacity: 0.6; }
+}
+.menubar + .topbar { display: none; }
+
+/* ---------- toolbar (hidden in this theme; the menu bar has its commands) ---------- */
 .topbar {
   position: relative;
   display: flex;

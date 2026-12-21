@@ -14,14 +14,19 @@ All notable changes to GitThing are listed here. The format follows
     (blue while the pane has the focus), sunken white lists and diffs,
     classic tabs, a group box around the commit form, yellow tooltips, a
     status bar and a welcome window on a blue desktop.
+  - Win2k has a menu bar instead of a toolbar: Repository, Branch, Changes,
+    Remote and View. It has every toolbar command plus stage all, unstage
+    all, discard all, commit, amend and the view options, with the same
+    tooltips. `Alt` + the underlined letter opens a menu, and the arrow keys
+    move between and within menus. The window's title bar above it shows
+    the repository and branch.
   - Modern is the previous look.
   - The automatic theme, which followed the system's light or dark mode, is
     gone; pick light or dark directly.
 - File-row and section buttons (discard, stage, unstage, mark resolved) use
   the same small icons and size everywhere, and rows no longer shift when
   their buttons appear.
-- The window's title bar shows the repository and branch; the branch picker
-  sits on the right of the toolbar, and toolbar buttons have small icons.
+- Toolbar buttons have small icons.
 - File lists and the files of a commit list folders before files at every
   level, like a file explorer. Names sort case-insensitively, with numbers in
   numeric order.

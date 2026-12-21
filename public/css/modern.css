@@ -525,7 +525,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 
 /* ---------- markup shared with the Win2k theme ---------- */
 /* Win2k-only chrome: window title bars, toolbar separators, field labels. */
-body > .titlebar, .window > .titlebar, .tb-sep, .branch-area .field-label { display: none; }
+body > .titlebar, .window > .titlebar, .menubar, .tb-sep, .branch-area .field-label { display: none; }
 /* Toolbar order: name, repository, branch, then the actions on the right. */
 .topbar > .brand { order: 0; }
 .topbar > .repo-btn { order: 1; }

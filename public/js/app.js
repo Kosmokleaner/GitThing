@@ -9,6 +9,7 @@ import { createLogPanel } from './logpanel.js';
 import { relativeTime, splitPath } from './render.js';
 import { applySettings, loadSettings, saveSettings, settingsDialog } from './settings.js';
 import {
+  closeMenu,
   confirmDialog,
   copyText,
   h,
@@ -302,6 +303,7 @@ function showLayout(hasRepo) {
   $('content').hidden = !hasRepo;
   $('branch-area').hidden = !hasRepo;
   $('remote-actions').hidden = !hasRepo;
+  renderMenubar();
   renderStatusBar();
 }
 
@@ -365,6 +367,7 @@ function setDisabled(el, disabled) {
 function renderHeader() {
   const repoLabel = $('repo-btn').querySelector('.label');
   repoLabel.textContent = state.repo ? basename(state.repo) : 'Open repository…';
+  renderMenubar();
   renderStatusBar();
 
   const d = state.data;
@@ -750,12 +753,40 @@ function commitParams() {
   return { message: $('commit-msg').value, amend: $('amend-check').checked };
 }
 
+/** Whether Commit can run now: a valid message and something staged (or amending). */
+function canCommit() {
+  const d = state.data;
+  const staged = d && d.isRepo ? d.files.staged.length : 0;
+  return previewAction('commit', commitParams(), ctx()).ok && (staged > 0 || $('amend-check').checked);
+}
+
+function commitTip() {
+  const d = state.data;
+  const p = previewAction('commit', commitParams(), ctx());
+  const desc = 'Records the staged changes as a new commit with the message in the Commit box.';
+  if (!p.ok) return { title: 'Commit', desc, error: p.error };
+  if (d && !d.files.staged.length && !$('amend-check').checked) {
+    return { title: 'Commit', desc, error: 'Nothing staged yet.', cmdLabel: 'Runs:', lines: p.lines };
+  }
+  return {
+    title: 'Commit',
+    desc,
+    note: 'Ctrl+Enter (⌘+Enter) in the message box also commits.',
+    cmdLabel: 'Runs:',
+    lines: p.lines,
+  };
+}
+
+const AMEND_TIP = actionTip('commit', () => ({ ...commitParams(), amend: true }), {
+  title: 'Amend last commit',
+  desc: 'Replaces the last commit with one that also has the staged changes. Fills in the last message so you can edit it.',
+});
+
 function renderCommitBox() {
   const d = state.data;
   const staged = d && d.isRepo ? d.files.staged.length : 0;
   const amend = $('amend-check').checked;
-  const p = previewAction('commit', commitParams(), ctx());
-  setDisabled($('commit-btn'), !p.ok || (!staged && !amend));
+  setDisabled($('commit-btn'), !canCommit());
   $('commit-btn').textContent = amend ? 'Amend' : staged ? `Commit (${staged})` : 'Commit';
   setDisabled($('amend-check').parentElement, !!(d && d.branch && d.branch.unborn));
   $('amend-check').disabled = !!(d && d.branch && d.branch.unborn);
@@ -1135,13 +1166,14 @@ function showCommitMenu(c, x, y) {
 /* branches                                                            */
 /* ------------------------------------------------------------------ */
 
-async function openBranchMenu() {
+/** Branch list with switch, create and delete items, as showMenu options. `anchor` places the delete menu. */
+async function branchMenu(anchor) {
   let branches;
   try {
     branches = await api.branches(state.repo);
   } catch (err) {
     showError(err);
-    return;
+    return null;
   }
   const localNames = new Set(branches.local.map((b) => b.name));
   const items = [
@@ -1153,7 +1185,7 @@ async function openBranchMenu() {
       label: 'Delete a branch…',
       sticky: true,
       tip: actionTip('deleteBranch', { name: '<branch>' }),
-      run: () => openDeleteBranchMenu(deletable),
+      run: () => openDeleteBranchMenu(deletable, anchor),
     });
   }
   items.push('-');
@@ -1190,11 +1222,16 @@ async function openBranchMenu() {
       });
     }
   }
-  showMenuBelow($('branch-btn'), { items, filter: true, filterPlaceholder: 'Filter branches…', minWidth: 280 });
+  return { items, filter: true, filterPlaceholder: 'Filter branches…', minWidth: 280 };
 }
 
-function openDeleteBranchMenu(branches) {
-  const r = $('branch-btn').getBoundingClientRect();
+async function openBranchMenu() {
+  const opts = await branchMenu($('branch-btn'));
+  if (opts) showMenuBelow($('branch-btn'), opts);
+}
+
+function openDeleteBranchMenu(branches, anchor) {
+  const r = anchor.getBoundingClientRect();
   showMenu({
     x: r.left,
     y: r.bottom + 4,
@@ -1452,7 +1489,7 @@ async function initRepoDialog() {
   if (values && values.path) initRepo(values.path, values.initialBranch);
 }
 
-function openRepoMenu() {
+function repoMenuItems({ withRefresh = false } = {}) {
   const items = [
     { label: 'Open repository…', tip: noGitTip('Opens a folder picker.'), run: openRepoDialog },
     { label: 'Initialize new repository…', tip: actionTip('init', { path: '<folder>' }), run: initRepoDialog },
@@ -1470,14 +1507,266 @@ function openRepoMenu() {
     }
   }
   if (state.repo) {
-    items.push('-', {
+    items.push('-');
+    if (withRefresh) {
+      items.push({
+        label: 'Refresh',
+        tip: readTip([QUERIES.status(), QUERIES.remotes()], { desc: 'Reloads the file lists, branch and history from disk. Does not contact any remote.' }),
+        run: () => refresh(),
+      });
+    }
+    items.push({
       label: 'Copy repository path',
       tip: noGitTip(state.repo),
       run: async () => (await copyText(state.repo)) && toast('Copied.'),
     });
     items.push({ label: 'Close repository', tip: noGitTip('Returns to the start page.'), run: closeRepo });
   }
-  showMenuBelow($('repo-btn'), { items, minWidth: 260 });
+  return items;
+}
+
+function openRepoMenu() {
+  showMenuBelow($('repo-btn'), { items: repoMenuItems(), minWidth: 260 });
+}
+
+/* ------------------------------------------------------------------ */
+/* menu bar (the Win2k theme shows it in place of the toolbar)         */
+/* ------------------------------------------------------------------ */
+
+const REMOTE_DESC = {
+  fetch: 'Downloads new commits and branches from all remotes. Your files and current branch stay unchanged; Pull afterwards to bring the changes in.',
+  pull: 'Downloads new commits from the upstream branch and brings them into your current branch, updating your files.',
+  push: 'Uploads your new commits on this branch to the remote. The first push of a new branch also sets its upstream.',
+};
+
+const hasRepoData = () => !!(state.repo && state.data && state.data.isRepo);
+
+/** Top-level menus: label, access key (Alt+key) and a builder that returns showMenu options. */
+const MENUS = [
+  { label: 'Repository', key: 'r', build: () => ({ items: repoMenuItems({ withRefresh: true }), minWidth: 240 }) },
+  { label: 'Branch', key: 'b', needsRepo: true, build: (anchor) => branchMenu(anchor) },
+  { label: 'Changes', key: 'c', needsRepo: true, build: () => changesMenu() },
+  { label: 'Remote', key: 'm', needsRepo: true, build: () => remoteMenu() },
+  { label: 'View', key: 'v', build: () => viewMenu() },
+];
+
+const menubar = { open: -1, token: 0, keyboard: false };
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+function changesMenu() {
+  const staged = filesOf('staged');
+  const unstaged = filesOf('unstaged');
+  const conflicts = filesOf('conflicts');
+  const items = [
+    {
+      label: 'Stage all changes',
+      disabled: !unstaged.length,
+      tip: unstaged.length ? actionTip('stageAll', {}, { desc: 'Adds all changes, including new and deleted files, to the next commit.' }) : noGitTip('Nothing to stage.'),
+      run: () => runAction('stageAll'),
+    },
+    {
+      label: 'Unstage all',
+      disabled: !staged.length,
+      tip: staged.length ? actionTip('unstageAll', {}, { desc: 'Moves every staged file back to the unstaged changes. Your edits stay in the files.' }) : noGitTip('Nothing is staged.'),
+      run: () => runAction('unstageAll'),
+    },
+    {
+      label: 'Discard all changes…',
+      danger: true,
+      disabled: !unstaged.length,
+      tip: unstaged.length
+        ? actionTip('discard', discardParams(unstaged), { desc: 'Throws away every unstaged change and deletes new (untracked) files.' })
+        : noGitTip('Nothing to discard.'),
+      run: () => discard(unstaged),
+    },
+  ];
+  if (conflicts.length) {
+    const s = { paths: conflicts.map((f) => f.path) };
+    items.push({ label: 'Mark all as resolved', tip: actionTip('stage', s, { desc: 'Stages every conflicted file, marking it as resolved.' }), run: () => runAction('stage', s) });
+  }
+  items.push('-');
+  items.push({ label: 'Commit', disabled: !canCommit(), tip: commitTip, run: doCommit });
+  items.push({
+    label: 'Amend last commit',
+    checked: $('amend-check').checked,
+    disabled: $('amend-check').disabled,
+    tip: AMEND_TIP,
+    run: () => $('amend-check').click(),
+  });
+  return { items, minWidth: 240 };
+}
+
+function remoteMenu() {
+  const item = (label, action, success) => ({
+    label,
+    disabled: !previewAction(action, {}, ctx()).ok,
+    tip: actionTip(action, {}, { desc: REMOTE_DESC[action] }),
+    run: () => runAction(action, {}, { success }),
+  });
+  return {
+    items: [
+      item('Fetch', 'fetch', 'Fetched.'),
+      item('Pull', 'pull', 'Pulled.'),
+      item('Push', 'push', 'Pushed.'),
+      '-',
+      {
+        label: 'Remotes…',
+        tip: readTip([QUERIES.remotes()], { desc: 'Shows, adds and removes the remote repositories (for example on GitHub) that this one fetches from and pushes to.' }),
+        run: remotesDialog,
+      },
+    ],
+    minWidth: 200,
+  };
+}
+
+function viewMenu() {
+  const repo = hasRepoData();
+  return {
+    items: [
+      {
+        label: 'Changes',
+        radio: true,
+        checked: repo && state.tab === 'changes',
+        disabled: !repo,
+        tip: readTip([QUERIES.status()], { desc: 'Shows the files you changed: staged, unstaged and conflicted.' }),
+        run: () => switchTab('changes'),
+      },
+      {
+        label: 'History',
+        radio: true,
+        checked: repo && state.tab === 'history',
+        disabled: !repo,
+        tip: readTip([QUERIES.log({ all: state.history.all })], { desc: 'Shows the list of commits.' }),
+        run: () => switchTab('history'),
+      },
+      '-',
+      {
+        label: 'Command log',
+        checked: settings.logVisible,
+        hint: 'Ctrl+`',
+        tip: noGitTip('Shows or hides the panel that lists every git command GitThing runs, with its output.'),
+        run: () => setLogVisible(!settings.logVisible),
+      },
+      { label: 'Show whitespace', checked: allWhitespaceShown(), tip: noGitTip(WS_DESC), run: toggleWhitespace },
+      '-',
+      { label: 'Larger code font', hint: `${settings.codeFontSize}px`, tip: noGitTip('Makes the code text larger.'), run: () => changeCodeFont(1) },
+      { label: 'Smaller code font', tip: noGitTip('Makes the code text smaller.'), run: () => changeCodeFont(-1) },
+      '-',
+      { label: 'Settings…', tip: noGitTip('Font sizes, code font, tab size, whitespace markers and theme.'), run: openSettings },
+    ],
+    minWidth: 220,
+  };
+}
+
+const menubarTitles = () => [...$('menubar').querySelectorAll('.menubar-item')];
+const menuDisabled = (i) => !!MENUS[i].needsRepo && !hasRepoData();
+const menubarVisible = () => $('menubar').offsetParent !== null;
+
+function buildMenubar() {
+  const bar = $('menubar');
+  MENUS.forEach((m, i) => {
+    const at = m.label.toLowerCase().indexOf(m.key);
+    const title = h(
+      'button',
+      {
+        type: 'button',
+        class: 'menubar-item',
+        role: 'menuitem',
+        'aria-label': m.label,
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        'aria-keyshortcuts': `Alt+${m.key.toUpperCase()}`,
+      },
+      m.label.slice(0, at),
+      h('span', { class: 'key' }, m.label[at]),
+      m.label.slice(at + 1),
+    );
+    title.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); // keep the focus where it was, like a desktop menu bar
+      if (menubar.open === i || menuDisabled(i)) closeMenu();
+      else openMenubarMenu(i);
+    });
+    title.addEventListener('click', (e) => {
+      if (e.detail !== 0) return; // mouse clicks were handled on mousedown; this is Enter or Space
+      if (menubar.open === i) closeMenu();
+      else openMenubarMenu(i, { keyboard: true });
+    });
+    title.addEventListener('mouseenter', () => {
+      if (menubar.open >= 0 && menubar.open !== i) openMenubarMenu(i);
+    });
+    bar.append(title);
+  });
+  bar.addEventListener('mousedown', (e) => {
+    if (e.target === bar) closeMenu();
+  });
+  renderMenubar();
+}
+
+/** Grey out the menus that need an open repository. */
+function renderMenubar() {
+  menubarTitles().forEach((t, i) => t.setAttribute('aria-disabled', menuDisabled(i) ? 'true' : 'false'));
+}
+
+function setMenubarOpen(i, keyboard = false) {
+  menubar.open = i;
+  menubar.keyboard = i >= 0 && keyboard;
+  menubarTitles().forEach((t, k) => t.setAttribute('aria-expanded', k === i ? 'true' : 'false'));
+  document.documentElement.classList.toggle('show-keys', menubar.keyboard);
+}
+
+async function openMenubarMenu(i, { keyboard = false } = {}) {
+  if (menuDisabled(i)) return;
+  const token = ++menubar.token;
+  closeMenu();
+  setMenubarOpen(i, keyboard);
+  const title = menubarTitles()[i];
+  const opts = await MENUS[i].build(title);
+  if (token !== menubar.token) return; // another menu was opened meanwhile
+  if (!opts) {
+    setMenubarOpen(-1);
+    return;
+  }
+  const r = title.getBoundingClientRect();
+  showMenu({
+    ...opts,
+    x: r.left,
+    y: r.bottom,
+    keepOpenOn: $('menubar'),
+    focusFirst: keyboard,
+    onClose: () => {
+      if (token === menubar.token) setMenubarOpen(-1);
+    },
+  });
+}
+
+/** Alt+letter opens a menu; Left and Right move between open menus. */
+function handleMenubarKeys(e) {
+  if (e.key === 'Alt') {
+    document.documentElement.classList.add('show-keys');
+    return;
+  }
+  if (!menubarVisible()) return;
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    const editable = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+    if (IS_MAC && editable) return; // Option+letter types characters on a Mac
+    const letter = IS_MAC ? (/^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '') : e.key.toLowerCase();
+    const i = MENUS.findIndex((m) => m.key === letter);
+    if (i >= 0 && !menuDisabled(i)) {
+      e.preventDefault();
+      openMenubarMenu(i, { keyboard: true });
+    }
+    return;
+  }
+  if (menubar.open >= 0 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (e.target.matches && e.target.matches('input, textarea')) return; // the branch filter keeps its caret keys
+    e.preventDefault();
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    let i = menubar.open;
+    do i = (i + step + MENUS.length) % MENUS.length;
+    while (menuDisabled(i) && i !== menubar.open);
+    openMenubarMenu(i, { keyboard: true });
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1493,8 +1782,28 @@ function updateSettings(patch, { rerender = false } = {}) {
 }
 
 function updateWsToggle() {
-  const all = settings.showTabs && settings.showEol && settings.showSpaces;
-  $('ws-toggle').setAttribute('aria-pressed', all ? 'true' : 'false');
+  $('ws-toggle').setAttribute('aria-pressed', allWhitespaceShown() ? 'true' : 'false');
+}
+
+const allWhitespaceShown = () => settings.showTabs && settings.showEol && settings.showSpaces;
+const WS_DESC = 'Shows or hides tabs (→), spaces (·) and line endings (CR / LF) in the code view.';
+
+function toggleWhitespace() {
+  const on = !allWhitespaceShown();
+  updateSettings({ showTabs: on, showEol: on, showSpaces: on }, { rerender: true });
+}
+
+function changeCodeFont(delta) {
+  updateSettings({ codeFontSize: Math.max(8, Math.min(36, settings.codeFontSize + delta)) });
+}
+
+async function openSettings() {
+  const result = await settingsDialog(settings);
+  if (result) {
+    const needsReload = result.contextLines !== settings.contextLines || result.ignoreWhitespace !== settings.ignoreWhitespace;
+    updateSettings(result, { rerender: true });
+    if (needsReload) reloadView();
+  }
 }
 
 function setLogVisible(v) {
@@ -1512,6 +1821,7 @@ let logPanel = null;
 /* ------------------------------------------------------------------ */
 
 function wire() {
+  buildMenubar();
   $('repo-btn').addEventListener('click', openRepoMenu);
   setTip($('repo-btn'), () =>
     state.repo
@@ -1543,11 +1853,6 @@ function wire() {
     return { title: 'Not published', desc: 'This branch has no upstream branch on a remote yet. Push once to publish it and start tracking it.' };
   });
 
-  const REMOTE_DESC = {
-    fetch: 'Downloads new commits and branches from all remotes. Your files and current branch stay unchanged; Pull afterwards to bring the changes in.',
-    pull: 'Downloads new commits from the upstream branch and brings them into your current branch, updating your files.',
-    push: 'Uploads your new commits on this branch to the remote. The first push of a new branch also sets its upstream.',
-  };
   const remoteBtn = (id, action, success) => {
     $(id).addEventListener('click', () => {
       if ($(id).getAttribute('aria-disabled') === 'true') {
@@ -1577,27 +1882,17 @@ function wire() {
   $('log-btn').addEventListener('click', () => setLogVisible(!settings.logVisible));
   setTip($('log-btn'), infoTip('Command log', 'Shows or hides the panel that lists every git command GitThing runs, with its output.', 'Shortcut: Ctrl+`'));
   $('log-close').addEventListener('click', () => setLogVisible(false));
-  $('settings-btn').addEventListener('click', async () => {
-    const result = await settingsDialog(settings);
-    if (result) {
-      const needsReload = result.contextLines !== settings.contextLines || result.ignoreWhitespace !== settings.ignoreWhitespace;
-      updateSettings(result, { rerender: true });
-      if (needsReload) reloadView();
-    }
-  });
+  $('settings-btn').addEventListener('click', openSettings);
   setTip($('settings-btn'), infoTip('Settings', 'Font sizes, code font, tab size, whitespace markers and theme.'));
 
-  $('ws-toggle').addEventListener('click', () => {
-    const on = !(settings.showTabs && settings.showEol && settings.showSpaces);
-    updateSettings({ showTabs: on, showEol: on, showSpaces: on }, { rerender: true });
-  });
+  $('ws-toggle').addEventListener('click', toggleWhitespace);
   setTip($('ws-toggle'), () => ({
     title: settings.showTabs || settings.showSpaces || settings.showEol ? 'Hide whitespace' : 'Show whitespace',
-    desc: 'Shows or hides tabs (→), spaces (·) and line endings (CR / LF) in the code view.',
+    desc: WS_DESC,
     noCmd: true,
   }));
-  $('font-dec').addEventListener('click', () => updateSettings({ codeFontSize: Math.max(8, settings.codeFontSize - 1) }));
-  $('font-inc').addEventListener('click', () => updateSettings({ codeFontSize: Math.min(36, settings.codeFontSize + 1) }));
+  $('font-dec').addEventListener('click', () => changeCodeFont(-1));
+  $('font-inc').addEventListener('click', () => changeCodeFont(1));
   setTip($('font-dec'), () => ({ title: 'Smaller code font', desc: 'Makes the code text smaller.', note: `Currently ${settings.codeFontSize}px`, noCmd: true }));
   setTip($('font-inc'), () => ({ title: 'Larger code font', desc: 'Makes the code text larger.', note: `Currently ${settings.codeFontSize}px`, noCmd: true }));
   updateWsToggle();
@@ -1639,26 +1934,8 @@ function wire() {
     }
   });
   $('amend-check').addEventListener('change', onAmendToggle);
-  setTip($('commit-btn'), () => {
-    const d = state.data;
-    const p = previewAction('commit', commitParams(), ctx());
-    const desc = 'Records the staged changes as a new commit with this message.';
-    if (!p.ok) return { title: 'Commit', desc, error: p.error };
-    if (d && !d.files.staged.length && !$('amend-check').checked) {
-      return { title: 'Commit', desc, error: 'Nothing staged yet.', cmdLabel: 'Runs:', lines: p.lines };
-    }
-    return {
-      title: 'Commit',
-      desc,
-      note: 'Ctrl+Enter (⌘+Enter) in the message box also commits.',
-      cmdLabel: 'Runs:',
-      lines: p.lines,
-    };
-  });
-  setTip($('amend-check').parentElement, actionTip('commit', () => ({ ...commitParams(), amend: true }), {
-    title: 'Amend last commit',
-    desc: 'Replaces the last commit with one that also has the staged changes. Fills in the last message so you can edit it.',
-  }));
+  setTip($('commit-btn'), commitTip);
+  setTip($('amend-check').parentElement, AMEND_TIP);
 
   // history
   $('history-all').addEventListener('change', () => {
@@ -1735,6 +2012,11 @@ function wire() {
       setLogVisible(!settings.logVisible);
     }
   });
+  document.addEventListener('keydown', handleMenubarKeys);
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt' && !menubar.keyboard) document.documentElement.classList.remove('show-keys');
+  });
+  window.addEventListener('blur', () => document.documentElement.classList.remove('show-keys'));
 
   window.addEventListener('focus', refreshOnFocus);
   document.addEventListener('visibilitychange', () => {
@@ -1747,6 +2029,7 @@ function wire() {
   });
   onBusyChange((n) => {
     $('busy-bar').hidden = n === 0;
+    document.body.classList.toggle('busy', n > 0);
     $('sb-main').textContent = n === 0 ? 'Ready' : 'Working…';
   });
 }

@@ -102,8 +102,10 @@ To get a `gitthing` command you can run anywhere, link it once with
 | More actions | Right-click a file, a section header, a commit or a log entry |
 | Discard changes | **↶**, the context menu, or `Delete` (always asks first) |
 | Commit | Type a message and press **Commit** or `Ctrl+Enter` (`⌘+Enter`) |
-| Switch or create branches | Click the branch name in the top bar |
-| Show the command log | **Command log** button or ``Ctrl+` `` |
+| Switch or create branches | **Branch** menu (Win2k), or click the branch name in the top bar (Modern) |
+| Fetch, pull, push | **Remote** menu (Win2k), or the buttons in the top bar (Modern) |
+| Open a menu from the keyboard | `Alt` + the underlined letter, e.g. `Alt+B` for Branch (Win2k; on macOS only outside text fields) |
+| Show the command log | **View › Command log**, the **Command log** button, or ``Ctrl+` `` |
 | Show whitespace | **¶** in the diff toolbar (tabs, spaces, CR / LF) |
 | Code font size | **A−** / **A+** in the diff toolbar, or Settings |
 

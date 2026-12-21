@@ -169,14 +169,19 @@ export function closeMenu() {
   window.removeEventListener('blur', closeMenu);
   window.removeEventListener('resize', closeMenu);
   if (m.restoreFocus && document.contains(m.restoreFocus)) m.restoreFocus.focus({ preventScroll: true });
+  if (m.onClose) m.onClose();
 }
 
 /**
  * Show a menu at a position.
- * Items: { label, run, tip, disabled, danger, checked, hint } | '-' | { header }.
- * @param {{ x: number, y: number, items: Array, filter?: boolean, filterPlaceholder?: string, minWidth?: number }} opts
+ * Items: { label, run, tip, disabled, danger, checked, radio, hint } | '-' | { header }.
+ * `keepOpenOn`: an element whose clicks don't close the menu (the menu bar handles those itself).
+ * `onClose`: called after the menu closes, however it closes.
+ * `focusFirst`: select the first enabled item, as when a menu is opened from the keyboard.
+ * @param {{ x: number, y: number, items: Array, filter?: boolean, filterPlaceholder?: string, minWidth?: number,
+ *   keepOpenOn?: Element, onClose?: Function, focusFirst?: boolean }} opts
  */
-export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Filter…', minWidth }) {
+export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Filter…', minWidth, keepOpenOn, onClose, focusFirst = false }) {
   closeMenu();
   const el = h('div', { class: 'menu', role: 'menu' });
   if (minWidth) el.style.minWidth = `${minWidth}px`;
@@ -217,7 +222,7 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
           role: 'menuitem',
           'aria-disabled': item.disabled ? 'true' : null,
         },
-        h('span', { class: 'check-mark' }, item.checked ? '✓' : ''),
+        h('span', { class: 'check-mark' }, item.checked ? (item.radio ? '•' : '✓') : ''),
         h('span', { class: 'label' }, item.label),
         item.hint ? h('span', { class: 'hint' }, item.hint) : null,
       );
@@ -259,7 +264,7 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
   el.style.top = `${top}px`;
 
   const onDown = (e) => {
-    if (!el.contains(e.target)) closeMenu();
+    if (!el.contains(e.target) && !(keepOpenOn && keepOpenOn.contains(e.target))) closeMenu();
   };
   const onKey = (e) => {
     if (e.key === 'Escape') {
@@ -284,12 +289,13 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
       if (first) first.click();
     }
   };
-  openMenu = { el, onDown, onKey, restoreFocus: document.activeElement };
+  openMenu = { el, onDown, onKey, onClose, restoreFocus: document.activeElement };
   document.addEventListener('mousedown', onDown, true);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', closeMenu);
   window.addEventListener('resize', closeMenu);
   if (filterInput) filterInput.focus();
+  else if (focusFirst) setActive(buttons.findIndex((b) => b.getAttribute('aria-disabled') !== 'true'));
   else el.focus?.();
   return el;
 }
