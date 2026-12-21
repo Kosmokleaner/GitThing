@@ -1,5 +1,9 @@
 // Thin client for the GitThing server API.
 
+/** Shown when the page is newer than the server that serves it. */
+export const RESTART_MESSAGE =
+  'GitThing was updated, but its server still runs the old version. Restart GitThing (close its window and start it again), then reload this page.';
+
 export class ApiError extends Error {
   constructor(message, status, data) {
     super(message);
@@ -47,6 +51,10 @@ async function request(method, path, { query, body } = {}) {
   } catch {
     data = null;
   }
+  if (res.status === 404 && data && /^Unknown endpoint/.test(data.error || '')) {
+    // The page asks for something the running server doesn't have yet.
+    throw new ApiError(RESTART_MESSAGE, 404, data);
+  }
   if (!res.ok) {
     throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status, data);
   }
@@ -56,13 +64,16 @@ async function request(method, path, { query, body } = {}) {
 export const api = {
   info: () => request('GET', '/api/info'),
   state: (repo) => request('GET', '/api/state', { query: { repo } }),
-  branches: (repo) => request('GET', '/api/branches', { query: { repo } }),
+  /** scope: 'local', 'remote', or omitted for both. */
+  branches: (repo, scope) => request('GET', '/api/branches', { query: { repo, scope } }),
   log: (repo, opts = {}) => request('GET', '/api/log', { query: { repo, ...opts } }),
   commit: (repo, hash, opts = {}) => request('GET', '/api/commit', { query: { repo, hash, ...opts } }),
   diff: (repo, opts) => request('GET', '/api/diff', { query: { repo, ...opts } }),
   lastMessage: (repo) => request('GET', '/api/last-message', { query: { repo } }),
   fs: (path) => request('GET', '/api/fs', { query: { path } }),
   commands: () => request('GET', '/api/commands'),
+  /** Open a working-tree file in the system's default app for its type. */
+  open: (repo, path) => request('POST', '/api/open', { body: { repo, path } }),
   async action(repo, action, params) {
     setBusy(1);
     try {

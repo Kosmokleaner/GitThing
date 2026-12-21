@@ -50,9 +50,10 @@ function insideRepo(root, rel) {
 }
 
 /**
- * @param {{ runGit: Function }} deps
+ * @param {{ runGit: Function, openPath?: Function }} deps
+ *   openPath(cwd, absPath): opens a file in the system's default app (see launch.js).
  */
-export function createRepoService({ runGit }) {
+export function createRepoService({ runGit, openPath }) {
   const known = new Map(); // normalized path -> { root, gitDir }
   const locks = new Map(); // root -> Promise
 
@@ -149,9 +150,9 @@ export function createRepoService({ runGit }) {
     };
   }
 
-  async function getBranches(p) {
+  async function getBranches(p, scope) {
     const { root } = await repoRoot(p);
-    const r = await git(root, QUERIES.branches());
+    const r = await git(root, QUERIES.branches(['local', 'remote'].includes(scope) ? scope : 'all'));
     return parseBranches(r.stdout);
   }
 
@@ -349,9 +350,24 @@ export function createRepoService({ runGit }) {
     });
   }
 
+  /** Open a file of the working tree in the app the system uses for its type. */
+  async function openFile(p, rel) {
+    const { root } = await repoRoot(p);
+    const abs = insideRepo(root, requireRelPath(rel));
+    try {
+      await fs.stat(abs);
+    } catch {
+      throw new UserError(`File not found: ${rel}`, 404);
+    }
+    const r = await openPath(root, abs);
+    if (!r.ok) throw new UserError(r.stderr || `Could not open ${rel} (exit code ${r.code}).`, 422);
+    return { ok: true };
+  }
+
   return {
     resolveRepo,
     getState,
+    openFile,
     getContext,
     getBranches,
     getLog,

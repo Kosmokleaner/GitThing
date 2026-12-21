@@ -27,9 +27,16 @@ behind every action.
 - Unified diffs with line numbers for unstaged, staged and untracked files.
 - Commit, amend the last commit, and draft messages that survive a page reload.
 - Branches: switch, create (also from any commit), delete, and check out
-  remote branches as tracking branches.
+  remote branches as tracking branches. The Branch menu lists local
+  branches; remote ones load only when you open Branch › Remote ► or search
+  them in the menu's filter box, so repositories with thousands of branches
+  stay quick.
 - Remotes: add and remove them. Fetch, pull and push (the first push of a
-  branch sets its upstream automatically).
+  branch sets its upstream automatically). Repository › Open remote opens
+  the remote's web page (GitHub, also self-hosted, GitLab, Gitea, Bitbucket).
+- Right-click a file › Open opens it in your system's default app for its
+  type. Programs and scripts (`.exe`, `.bat`, `.ps1`, `.sh`, …) ask before
+  they run.
 - History: a commit list (current branch or all branches) with branch and tag
   labels, and the full commit details and diff.
 - Command log panel: every git command with its time, duration, exit code,

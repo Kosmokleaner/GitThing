@@ -16,12 +16,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listFolder } from './fsbrowse.js';
 import { CommandLog, ENV_NOTE, createGitRunner } from './git.js';
+import { createLauncher } from './launch.js';
 import { UserError, createRepoService } from './repo.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(HERE, '../../public');
 const SHARED_DIR = path.resolve(HERE, '../shared');
 const MAX_BODY = 5 * 1024 * 1024;
+
+/** Newest change time of GitThing's own server code, to notice an update while it runs. */
+async function codeStamp() {
+  let newest = 0;
+  for (const dir of [HERE, SHARED_DIR]) {
+    for (const name of await fs.readdir(dir)) {
+      if (name.endsWith('.js')) newest = Math.max(newest, (await fs.stat(path.join(dir, name))).mtimeMs);
+    }
+  }
+  return newest;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -43,11 +55,13 @@ const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
  * @param {string} [options.version]
  * @param {string} [options.gitBin]
  * @param {string[]} [options.extraHosts] Additional allowed Host names.
+ * @param {Function} [options.openPath] Replaces the default-app launcher (for tests).
  */
 export function createApp(options = {}) {
   const log = new CommandLog(1000);
   const runGit = createGitRunner({ log, gitBin: options.gitBin || 'git' });
-  const repo = createRepoService({ runGit });
+  const repo = createRepoService({ runGit, openPath: options.openPath || createLauncher({ log }) });
+  const startStamp = codeStamp().catch(() => 0);
   const sseClients = new Set();
   let allowedHosts = null; // filled in once the port is known
 
@@ -120,11 +134,13 @@ export function createApp(options = {}) {
           pathSep: path.sep,
           envNote: ENV_NOTE,
           gitVersion: await gitVersion(),
+          // The code on disk changed since the server started: it needs a restart.
+          stale: (await codeStamp().catch(() => 0)) > (await startStamp),
         });
       case 'GET /api/state':
         return sendJson(res, 200, await repo.getState(q.get('repo')));
       case 'GET /api/branches':
-        return sendJson(res, 200, await repo.getBranches(q.get('repo')));
+        return sendJson(res, 200, await repo.getBranches(q.get('repo'), q.get('scope')));
       case 'GET /api/log':
         return sendJson(
           res,
@@ -151,6 +167,10 @@ export function createApp(options = {}) {
         return sendJson(res, 200, { entries: log.recent(Number(q.get('n')) || 200) });
       case 'GET /api/fs':
         return sendJson(res, 200, await listFolder(q.get('path') || ''));
+      case 'POST /api/open': {
+        const body = await readJson(req);
+        return sendJson(res, 200, await repo.openFile(body.repo, body.path));
+      }
       case 'POST /api/action': {
         const body = await readJson(req);
         const result = await repo.runAction(body.repo, body.action, body.params);

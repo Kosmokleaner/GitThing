@@ -30,6 +30,11 @@ All notable changes to GitThing are listed here. The format follows
 - Shorter menu labels where the menu already names the thing: Repository ›
   Open…, Initialize…, Copy path, Close; Branch › New…, Delete; Changes ›
   Stage all, Discard all…; Remote › Manage….
+- The Branch menu lists only local branches. Remote branches are under
+  Branch › Remote ►, loaded when it opens, in a list that scrolls. Typing in
+  the menu's filter box searches them too and lists the first 50 matches.
+- The View menu no longer lists Changes and History; the tabs switch
+  between them.
 - Menu items that turn something on or off (View › Command log, View › Show
   whitespace, Changes › Amend last commit) show a checkbox, empty or checked,
   so they read as settings rather than commands.
@@ -51,6 +56,18 @@ All notable changes to GitThing are listed here. The format follows
   4.6 KB (+3.8 KB)". The sizes come from one read-only
   `git cat-file --batch-check` (and the file on disk for changes not yet
   committed), which the command log lists.
+- Right-click a file › Open: opens it in the app your system uses for its
+  type (Windows: PowerShell's `Invoke-Item`; macOS: `open`; Linux:
+  `xdg-open`). The tooltip and the command log show the command. Programs
+  and scripts ask before they run.
+- Repository › Open remote: opens the remote's web page in a new browser
+  tab. The address comes from the remote's URL, so HTTPS and SSH remotes on
+  github.com, a self-hosted GitHub, GitLab, Gitea or Bitbucket all work; a
+  user name or token in the URL is left out. With several remotes and no
+  `origin`, a submenu lists them.
+- When GitThing's files were updated but its server still runs the old
+  version, the page says to restart GitThing, instead of features quietly
+  not working.
 - Settings: the number fields (font sizes, tab size, diff context) have
   up/down buttons after the number; holding one keeps counting.
 - Menus can have submenus. Repository › Recent lists the recent
@@ -61,6 +78,13 @@ All notable changes to GitThing are listed here. The format follows
   Settings, the row and section buttons, the ↑/↓
   counts, the branch button, the log panel's ✕ and the toast ✕. Fetch, Pull
   and Push now say what they do.
+
+### Fixed
+
+- Listing branches is much faster in repositories with many branches: with
+  3,000 remote branches it took 12 seconds on Windows, now 0.2 seconds. Git's
+  short branch names check every name for clashes with other refs; GitThing
+  now strips the `refs/heads/` or `refs/remotes/` prefix instead.
 
 ## [0.1.0] - 2026-12-20
 

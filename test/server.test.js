@@ -12,8 +12,15 @@ isolateGit();
 let srv;
 let base;
 
+// Stands in for the system's default-app launcher, so tests never open real apps.
+const opened = [];
+async function fakeOpen(cwd, absPath) {
+  opened.push(absPath);
+  return absPath.endsWith('fail.txt') ? { ok: false, code: 1, stderr: 'No app is associated with this file.' } : { ok: true, code: 0, stderr: '' };
+}
+
 before(async () => {
-  srv = await startServer({ port: 0, host: '127.0.0.1', version: 'test' });
+  srv = await startServer({ port: 0, host: '127.0.0.1', version: 'test', openPath: fakeOpen });
   base = srv.url.replace(/\/$/, '');
 });
 
@@ -99,6 +106,24 @@ describe('static files', () => {
     const r = await get('/api/info');
     assert.equal(r.status, 200);
     assert.match(r.data.gitVersion, /git version/);
+  });
+
+  test('info says when the server code changed after it started', async () => {
+    assert.equal((await get('/api/info')).data.stale, false);
+    const file = new URL('../src/shared/format.js', import.meta.url);
+    const st = fs.statSync(file);
+    try {
+      fs.utimesSync(file, st.atime, new Date(Date.now() + 60_000));
+      assert.equal((await get('/api/info')).data.stale, true);
+    } finally {
+      fs.utimesSync(file, st.atime, st.mtime);
+    }
+  });
+
+  test('unknown endpoints answer 404 "Unknown endpoint"', async () => {
+    const r = await call('POST', '/api/does-not-exist', { body: {} });
+    assert.equal(r.status, 404);
+    assert.match(r.data.error, /^Unknown endpoint/);
   });
 });
 
@@ -275,10 +300,35 @@ describe('repository workflow', () => {
     assert.equal(s.branch.head, 'feature/ä');
     const b = await get('/api/branches', { repo });
     assert.deepEqual(b.data.local.map((x) => x.name).sort(), ['feature/ä', 'main']);
+    // Remote-tracking refs are listed only when asked for.
+    git(repo, 'update-ref', 'refs/remotes/origin/feature/ü', 'HEAD');
+    const local = await get('/api/branches', { repo, scope: 'local' });
+    assert.deepEqual(local.data.local.map((x) => x.name).sort(), ['feature/ä', 'main']);
+    assert.deepEqual(local.data.remote, []);
+    const remote = await get('/api/branches', { repo, scope: 'remote' });
+    assert.deepEqual(remote.data.local, []);
+    assert.deepEqual(remote.data.remote.map((x) => x.name), ['origin/feature/ü']);
     await action(repo, 'switchBranch', { name: 'main' });
     assert.equal((await action(repo, 'deleteBranch', { name: 'feature/ä' })).status, 200);
     s = await state(repo);
     assert.equal(s.branch.head, 'main');
+  });
+
+  test('open: files inside the repository, in the default app', async () => {
+    const repo = makeRepo();
+    write(repo, 'docs/ä b.txt', 'x\n');
+    write(repo, 'fail.txt', 'x\n');
+    const open = (p) => call('POST', '/api/open', { body: { repo, path: p } });
+    const ok = await open('docs/ä b.txt');
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.ok(samePath(opened.at(-1), path.join(repo, 'docs', 'ä b.txt')));
+    const n = opened.length;
+    assert.equal((await open('missing.txt')).status, 404);
+    assert.equal((await open('../outside.txt')).status, 400);
+    assert.equal(opened.length, n, 'nothing is opened for a missing or outside path');
+    const failed = await open('fail.txt');
+    assert.equal(failed.status, 422);
+    assert.match(failed.data.error, /No app is associated/);
   });
 
   test('failed commands return the git error message', async () => {

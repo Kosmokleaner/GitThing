@@ -2,8 +2,10 @@
 
 import { ACTIONS, previewAction } from '/shared/actions.js';
 import { formatCommand } from '/shared/format.js';
+import { openCommand, runsAsProgram } from '/shared/open.js';
 import { QUERIES } from '/shared/queries.js';
-import { api, onBusyChange } from './api.js';
+import { remoteWebUrl } from '/shared/remoteweb.js';
+import { RESTART_MESSAGE, api, onBusyChange } from './api.js';
 import { fileDisplayPath, renderDiffHtml } from './diffview.js';
 import { createLogPanel } from './logpanel.js';
 import { relativeTime, splitPath } from './render.js';
@@ -645,6 +647,7 @@ function showFileMenu(section, files, x, y) {
       tip: diffTip(section, f),
       run: () => showFile(section, f),
     });
+    items.push(openItem(f));
   }
   items.push('-');
   const rel = files.map((f) => f.path).join('\n');
@@ -660,6 +663,76 @@ function showFileMenu(section, files, x, y) {
     run: async () => (await copyText(abs)) && toast('Copied.'),
   });
   showMenu({ x, y, items });
+}
+
+/**
+ * "Open remote": the remote's web page (GitHub, GitLab, …) in a new browser tab.
+ * Opens origin; with several remotes and no origin, a submenu lists them.
+ */
+function openRemoteItem() {
+  const remotes = (state.data && state.data.remotes) || [];
+  const web = (r) => remoteWebUrl(r.fetchUrl || r.pushUrl);
+  const open = (url) => window.open(url, '_blank', 'noopener');
+  const tip = (r, url) =>
+    infoTip(
+      'Open remote',
+      url
+        ? `Opens the web page of "${r.name}" in a new browser tab: ${url}`
+        : `"${r.name}" is not a website (${r.fetchUrl || r.pushUrl}), so there is no page to open.`,
+    );
+  if (!remotes.length) {
+    return { label: 'Open remote', disabled: true, tip: infoTip('Open remote', 'This repository has no remote yet, so there is no web page to open.') };
+  }
+  const main = remotes.find((r) => r.name === 'origin') || (remotes.length === 1 ? remotes[0] : null);
+  if (main) {
+    const url = web(main);
+    return { label: 'Open remote', disabled: !url, tip: tip(main, url), run: () => open(url) };
+  }
+  return {
+    label: 'Open remote',
+    submenu: remotes.map((r) => {
+      const url = web(r);
+      return { label: r.name, hint: url ? url.replace(/^https?:\/\//, '') : 'not a website', disabled: !url, tip: tip(r, url), run: () => open(url) };
+    }),
+  };
+}
+
+/** "Open": the file in the app the system uses for its type. */
+function openItem(f) {
+  const deleted = f.status === 'D';
+  const abs = joinPath(state.repo, f.path);
+  const cmd = () => openCommand((state.info && state.info.platform) || 'linux', abs).display;
+  const program = runsAsProgram(f.path);
+  return {
+    label: 'Open',
+    disabled: deleted,
+    tip: () => ({
+      title: 'Open',
+      desc: deleted
+        ? 'The file is deleted, so there is nothing to open.'
+        : 'Opens the file in the app your system uses for this file type.',
+      note: program && !deleted ? 'This file is a program or script: opening it runs it, so GitThing asks first.' : null,
+      cmdLabel: 'Runs (not a git command):',
+      lines: [cmd()],
+    }),
+    run: async () => {
+      if (program) {
+        const ok = await confirmDialog({
+          title: 'Run this file?',
+          message: `"${f.path}" is a program or script. Opening it runs it on your computer.`,
+          commands: [cmd()],
+          okLabel: 'Run it',
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      try {
+        await api.open(state.repo, f.path);
+      } catch (err) {
+        showError(err);
+      }
+    },
+  };
 }
 
 function showSectionMenu(section, x, y) {
@@ -1167,15 +1240,39 @@ function showCommitMenu(c, x, y) {
 /* ------------------------------------------------------------------ */
 
 /** Branch list with switch, create and delete items, as showMenu options. */
+/** At most this many remote branches are listed while filtering; typing more narrows them down. */
+const MAX_REMOTE_MATCHES = 50;
+
 async function branchMenu() {
   let branches;
   try {
-    branches = await api.branches(state.repo);
+    branches = await api.branches(state.repo, 'local');
   } catch (err) {
     showError(err);
     return null;
   }
   const localNames = new Set(branches.local.map((b) => b.name));
+  // Remote branches can be thousands, so they load only when asked for:
+  // by opening Remote ► or by typing in the filter.
+  let remoteList = null;
+  const loadRemote = () => (remoteList ||= api.branches(state.repo, 'remote').then((b) => b.remote));
+  const remoteItem = (r) => {
+    const local = r.name.replace(/^[^/]+\//, '');
+    const exists = localNames.has(local);
+    return {
+      label: r.name,
+      hint: exists ? `local: ${local}` : '',
+      tip: exists
+        ? actionTip('switchBranch', { name: local }, { title: `Switch to the existing local branch "${local}"` })
+        : actionTip('trackRemoteBranch', { remoteBranch: r.name }, { title: 'Create a local tracking branch' }),
+      run: () =>
+        exists
+          ? runAction('switchBranch', { name: local }, { success: `Switched to ${local}.` })
+          : runAction('trackRemoteBranch', { remoteBranch: r.name }, { success: `Created ${local} tracking ${r.name}.` }),
+    };
+  };
+  const hasRemotes = !!(state.data && state.data.remotes.length);
+
   const items = [
     { label: 'New…', sticky: true, tip: actionTip('createBranch', { name: '<name>' }, { desc: 'Creates a branch from the current commit.' }), run: () => createBranchDialog() },
   ];
@@ -1192,6 +1289,18 @@ async function branchMenu() {
       })),
     });
   }
+  items.push({
+    label: 'Remote',
+    disabled: !hasRemotes,
+    tip: readTip([QUERIES.branches('remote')], {
+      title: 'Remote branches',
+      desc: hasRemotes
+        ? 'The branches on your remotes, as of the last fetch. Pick one to switch to it; if there is no local branch for it yet, GitThing creates one that tracks it. Typing in the filter box searches them too.'
+        : 'This repository has no remotes yet. Add one with Remote › Manage….',
+    }),
+    emptyText: 'No remote branches. Fetch downloads them.',
+    submenu: async () => (await loadRemote()).map(remoteItem),
+  });
   items.push('-');
   items.push({ header: 'Local' });
   for (const b of branches.local) {
@@ -1207,26 +1316,17 @@ async function branchMenu() {
       },
     });
   }
-  if (branches.remote.length) {
-    items.push('-');
-    items.push({ header: 'Remote' });
-    for (const r of branches.remote) {
-      const local = r.name.replace(/^[^/]+\//, '');
-      const exists = localNames.has(local);
-      items.push({
-        label: r.name,
-        hint: exists ? `local: ${local}` : '',
-        tip: exists
-          ? actionTip('switchBranch', { name: local }, { title: `Switch to the existing local branch "${local}"` })
-          : actionTip('trackRemoteBranch', { remoteBranch: r.name }, { title: 'Create a local tracking branch' }),
-        run: () =>
-          exists
-            ? runAction('switchBranch', { name: local }, { success: `Switched to ${local}.` })
-            : runAction('trackRemoteBranch', { remoteBranch: r.name }, { success: `Created ${local} tracking ${r.name}.` }),
-      });
-    }
-  }
-  return { items, filter: true, filterPlaceholder: 'Filter branches…', minWidth: 280 };
+  const filterMore = async (query) => {
+    if (!hasRemotes) return [];
+    const q = query.toLowerCase();
+    const hits = (await loadRemote()).filter((r) => r.name.toLowerCase().includes(q));
+    if (!hits.length) return [];
+    const out = [{ header: 'Remote' }, ...hits.slice(0, MAX_REMOTE_MATCHES).map(remoteItem)];
+    const rest = hits.length - MAX_REMOTE_MATCHES;
+    if (rest > 0) out.push({ label: `${rest} more: type more to narrow down`, disabled: true, sticky: true });
+    return out;
+  };
+  return { items, filter: true, filterPlaceholder: 'Filter branches…', filterMore, minWidth: 280 };
 }
 
 async function openBranchMenu() {
@@ -1504,6 +1604,7 @@ function repoMenuItems({ withRefresh = false } = {}) {
       tip: noGitTip(`Copies the repository's folder: ${state.repo}`),
       run: async () => (await copyText(state.repo)) && toast('Copied.'),
     });
+    items.push(openRemoteItem());
     items.push('-', { label: 'Close', tip: noGitTip('Closes the repository and returns to the start page.'), run: closeRepo });
   }
   return items;
@@ -1605,26 +1706,8 @@ function remoteMenu() {
 }
 
 function viewMenu() {
-  const repo = hasRepoData();
   return {
     items: [
-      {
-        label: 'Changes',
-        radio: true,
-        checked: repo && state.tab === 'changes',
-        disabled: !repo,
-        tip: readTip([QUERIES.status()], { desc: 'Shows the files you changed: staged, unstaged and conflicted.' }),
-        run: () => switchTab('changes'),
-      },
-      {
-        label: 'History',
-        radio: true,
-        checked: repo && state.tab === 'history',
-        disabled: !repo,
-        tip: readTip([QUERIES.log({ all: state.history.all })], { desc: 'Shows the list of commits.' }),
-        run: () => switchTab('history'),
-      },
-      '-',
       {
         label: 'Command log',
         toggle: true,
@@ -1819,7 +1902,7 @@ function wire() {
     let desc = 'Shows the branch you are on. Click to switch to another branch, or to create or delete one.';
     if (b && b.detached) desc = 'No branch is checked out (detached HEAD). Click to switch to a branch or create one here.';
     else if (b && b.unborn) desc = `You are on ${b.head}, which has no commits yet. Click to see or create branches.`;
-    return readTip([QUERIES.branches()], { title: 'Current branch', desc })();
+    return readTip([QUERIES.branches('local')], { title: 'Current branch', desc })();
   });
   setTip($('sync-info'), () => {
     const b = state.data && state.data.branch;
@@ -2043,6 +2126,7 @@ async function main() {
   wire();
   try {
     state.info = await api.info();
+    if (state.info.stale) toast(RESTART_MESSAGE, { type: 'error' });
   } catch (err) {
     showError(err);
   }

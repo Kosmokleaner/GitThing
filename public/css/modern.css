@@ -457,6 +457,8 @@ body.ws-eol .eol { display: inline-block; }
 .menu-sep { height: 1px; background: var(--border); margin: 0.3em 0; }
 .menu-header { padding: 0.35em 1em 0.15em; color: var(--muted); font-size: 0.85em; font-weight: 600; text-transform: uppercase; }
 .menu-filter { padding: 0.2em 0.5em 0.4em; }
+/* The filter stays at the top while a long list scrolls under it. */
+.menu-filter { position: sticky; top: -0.3em; z-index: 1; margin-top: -0.3em; padding-top: 0.5em; background: var(--bg); }
 .menu-filter input { width: 100%; padding: 0.3em 0.5em; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
 
 /* ---------- command tooltip ---------- */

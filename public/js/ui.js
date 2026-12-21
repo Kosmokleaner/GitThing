@@ -178,14 +178,18 @@ export function closeMenu() {
  * Items: { label, run, tip, disabled, danger, checked, toggle, radio, hint, submenu } | '-' | { header }.
  * `toggle`: an on/off setting, drawn as a checkbox (checked or empty), not a command.
  * `radio`: one choice of several, drawn with a dot when `checked`.
- * `submenu`: items of a menu that opens to the side (on hover, click or →).
+ * `submenu`: items of a menu that opens to the side (on hover, click or →), or a function
+ *   returning them (or a promise of them), called when the submenu first opens.
+ *   `emptyText` is shown when it has no items.
+ * `filterMore(query)`: more items (or a promise of them) to show below the matches while
+ *   a filter is typed, e.g. matches from a list too long to show in full.
  * `keepOpenOn`: an element whose clicks don't close the menu (the menu bar handles those itself).
  * `onClose`: called after the menu closes, however it closes.
  * `focusFirst`: select the first enabled item, as when a menu is opened from the keyboard.
  * @param {{ x: number, y: number, items: Array, filter?: boolean, filterPlaceholder?: string, minWidth?: number,
- *   keepOpenOn?: Element, onClose?: Function, focusFirst?: boolean }} opts
+ *   filterMore?: Function, keepOpenOn?: Element, onClose?: Function, focusFirst?: boolean }} opts
  */
-export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Filter…', minWidth, keepOpenOn, onClose, focusFirst = false }) {
+export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Filter…', filterMore, minWidth, keepOpenOn, onClose, focusFirst = false }) {
   closeMenu();
   const enabled = (b) => b.getAttribute('aria-disabled') !== 'true';
 
@@ -228,30 +232,50 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
     sub = null;
     hideTip();
   };
+  const placeSub = (btn) => {
+    const r = btn.getBoundingClientRect();
+    const m = main.el.getBoundingClientRect();
+    const sr = sub.el.getBoundingClientRect();
+    let left = m.right - 3;
+    if (left + sr.width > innerWidth - 4) left = Math.max(4, m.left - sr.width + 3);
+    sub.el.style.left = `${left}px`;
+    sub.el.style.top = `${Math.max(4, Math.min(r.top - 3, innerHeight - sr.height - 4))}px`;
+  };
   const openSub = (btn, item, focus) => {
     clearTimeout(subTimer);
     if (!sub || sub.owner !== btn) {
       closeSub();
-      sub = panel();
-      sub.owner = btn;
-      fill(sub, item.submenu);
-      document.body.append(sub.el);
-      const r = btn.getBoundingClientRect();
-      const m = main.el.getBoundingClientRect();
-      const sr = sub.el.getBoundingClientRect();
-      let left = m.right - 3;
-      if (left + sr.width > innerWidth - 4) left = Math.max(4, m.left - sr.width + 3);
-      sub.el.style.left = `${left}px`;
-      sub.el.style.top = `${Math.max(4, Math.min(r.top - 3, innerHeight - sr.height - 4))}px`;
-      sub.el.addEventListener('mouseenter', () => {
+      const p = (sub = panel());
+      p.owner = btn;
+      p.el.addEventListener('mouseenter', () => {
         clearTimeout(subTimer);
         main.setActive(main.buttons.indexOf(btn), false);
       });
+      document.body.append(p.el);
+      const empty = item.emptyText || 'Nothing found';
+      if (Array.isArray(item.submenu)) {
+        fill(p, item.submenu, '', { empty });
+      } else {
+        // Loaded on first open; kept while this menu stays open.
+        item.loaded ||= Promise.resolve().then(item.submenu);
+        fill(p, [], '', { note: 'Loading…' });
+        item.loaded.then(
+          (list) => {
+            if (sub !== p) return;
+            fill(p, list, '', { empty });
+            placeSub(btn);
+            if (focus) p.setActive(p.firstEnabled());
+          },
+          (err) => sub === p && fill(p, [], '', { note: `Could not load: ${err.message}` }),
+        );
+      }
+      placeSub(btn);
     }
     if (focus) sub.setActive(sub.firstEnabled());
   };
 
-  const fill = (p, list, query = '') => {
+  // note: a line shown after the items (e.g. "Loading…"); empty: shown when nothing matches.
+  const fill = (p, list, query = '', { note = null, empty = 'Nothing found' } = {}) => {
     p.list.textContent = '';
     p.buttons.length = 0;
     p.items.length = 0;
@@ -318,14 +342,28 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
       p.items.push(item);
       p.list.append(btn);
     }
-    if (!p.buttons.length) p.list.append(h('div', { class: 'menu-header' }, 'Nothing found'));
+    if (note) p.list.append(h('div', { class: 'menu-header' }, note));
+    else if (!p.buttons.length) p.list.append(h('div', { class: 'menu-header' }, empty));
   };
 
   fill(main, items);
+  let filterRun = 0;
   if (filterInput) filterInput.addEventListener('input', () => {
     closeSub();
-    fill(main, items, filterInput.value);
-    main.setActive(-1, false);
+    const query = filterInput.value;
+    const run = ++filterRun;
+    const more = filterMore && query.trim() ? filterMore(query.trim()) : null;
+    const show = (extra, note) => {
+      if (run !== filterRun || !main.el.isConnected) return;
+      fill(main, extra && extra.length ? [...items, '-', ...extra] : items, query, { note });
+      main.setActive(-1, false);
+    };
+    if (more && typeof more.then === 'function') {
+      show(null, 'Searching…');
+      more.then((extra) => show(extra), (err) => show(null, `Could not search: ${err.message}`));
+    } else {
+      show(more);
+    }
   });
 
   const el = main.el;

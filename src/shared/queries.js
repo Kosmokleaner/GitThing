@@ -11,7 +11,13 @@ export const QUERIES = {
   statusLight: () => ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=no'],
   remotes: () => ['remote', '-v'],
   remoteNames: () => ['remote'],
-  branches: () => ['for-each-ref', `--format=${BRANCH_FORMAT}`, 'refs/heads', 'refs/remotes'],
+  /** scope: 'local', 'remote' or 'all'. */
+  branches: (scope = 'all') => [
+    'for-each-ref',
+    `--format=${BRANCH_FORMAT}`,
+    ...(scope === 'remote' ? [] : ['refs/heads']),
+    ...(scope === 'local' ? [] : ['refs/remotes']),
+  ],
   log({ limit = 200, skip = 0, all = false } = {}) {
     const args = ['log', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit}`];
     if (skip) args.push(`--skip=${skip}`);

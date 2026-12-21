@@ -123,7 +123,7 @@ test('parseBranches separates local and remote branches and skips origin/HEAD', 
   const text = [
     line('refs/heads/main', 'main', 'abc1234', 'origin/main', '[ahead 1]', '*', '2026-01-01T00:00:00+00:00', 'Subject'),
     line('refs/heads/feature/ä', 'feature/ä', 'def5678', '', '', ' ', '2026-01-02T00:00:00+00:00', 'Other'),
-    line('refs/remotes/origin/HEAD', 'origin', 'abc1234', '', '', ' ', '2026-01-01T00:00:00+00:00', 'Subject'),
+    line('refs/remotes/origin/HEAD', 'origin/HEAD', 'abc1234', '', '', ' ', '2026-01-01T00:00:00+00:00', 'Subject'),
     line('refs/remotes/origin/main', 'origin/main', 'abc1234', '', '', ' ', '2026-01-01T00:00:00+00:00', 'Subject'),
   ].join('\n') + '\n';
   const { local, remote } = parseBranches(text);
