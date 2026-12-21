@@ -666,9 +666,9 @@ function showSectionMenu(section, x, y) {
   const files = filesOf(section);
   const items = [];
   if (section === 'unstaged') {
-    items.push({ label: 'Stage all changes', tip: actionTip('stageAll'), run: () => runAction('stageAll'), disabled: !files.length });
+    items.push({ label: 'Stage all', tip: actionTip('stageAll'), run: () => runAction('stageAll'), disabled: !files.length });
     items.push({
-      label: 'Discard all changes…',
+      label: 'Discard all…',
       danger: true,
       disabled: !files.length,
       tip: files.length ? actionTip('discard', discardParams(files)) : noGitTip('Nothing to discard.'),
@@ -976,7 +976,7 @@ function renderContent() {
     body.append(h('div', { class: 'empty muted' }, 'Loading…'));
     return;
   }
-  const opts = { showSpaces: settings.showSpaces, unlimited: state.showAllLines };
+  const opts = { showSpaces: settings.showSpaces, unlimited: state.showAllLines, inline: settings.inlineChanges };
 
   if (v.kind === 'file') {
     if (!r.files.length) {
@@ -1166,8 +1166,8 @@ function showCommitMenu(c, x, y) {
 /* branches                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Branch list with switch, create and delete items, as showMenu options. `anchor` places the delete menu. */
-async function branchMenu(anchor) {
+/** Branch list with switch, create and delete items, as showMenu options. */
+async function branchMenu() {
   let branches;
   try {
     branches = await api.branches(state.repo);
@@ -1177,19 +1177,23 @@ async function branchMenu(anchor) {
   }
   const localNames = new Set(branches.local.map((b) => b.name));
   const items = [
-    { label: 'Create new branch…', sticky: true, tip: actionTip('createBranch', { name: '<name>' }), run: () => createBranchDialog() },
+    { label: 'New…', sticky: true, tip: actionTip('createBranch', { name: '<name>' }, { desc: 'Creates a branch from the current commit.' }), run: () => createBranchDialog() },
   ];
   const deletable = branches.local.filter((b) => !b.current);
   if (deletable.length) {
     items.push({
-      label: 'Delete a branch…',
+      label: 'Delete',
       sticky: true,
-      tip: actionTip('deleteBranch', { name: '<branch>' }),
-      run: () => openDeleteBranchMenu(deletable, anchor),
+      submenu: deletable.map((b) => ({
+        label: b.name,
+        danger: true,
+        tip: actionTip('deleteBranch', { name: b.name }),
+        run: () => deleteBranch(b.name),
+      })),
     });
   }
   items.push('-');
-  items.push({ header: 'Local branches' });
+  items.push({ header: 'Local' });
   for (const b of branches.local) {
     items.push({
       label: b.name,
@@ -1205,7 +1209,7 @@ async function branchMenu(anchor) {
   }
   if (branches.remote.length) {
     items.push('-');
-    items.push({ header: 'Remote branches' });
+    items.push({ header: 'Remote' });
     for (const r of branches.remote) {
       const local = r.name.replace(/^[^/]+\//, '');
       const exists = localNames.has(local);
@@ -1226,27 +1230,8 @@ async function branchMenu(anchor) {
 }
 
 async function openBranchMenu() {
-  const opts = await branchMenu($('branch-btn'));
+  const opts = await branchMenu();
   if (opts) showMenuBelow($('branch-btn'), opts);
-}
-
-function openDeleteBranchMenu(branches, anchor) {
-  const r = anchor.getBoundingClientRect();
-  showMenu({
-    x: r.left,
-    y: r.bottom + 4,
-    filter: true,
-    filterPlaceholder: 'Branch to delete…',
-    items: [
-      { header: 'Delete branch' },
-      ...branches.map((b) => ({
-        label: b.name,
-        danger: true,
-        tip: actionTip('deleteBranch', { name: b.name }),
-        run: () => deleteBranch(b.name),
-      })),
-    ],
-  });
 }
 
 async function deleteBranch(name) {
@@ -1490,22 +1475,21 @@ async function initRepoDialog() {
 }
 
 function repoMenuItems({ withRefresh = false } = {}) {
-  const items = [
-    { label: 'Open repository…', tip: noGitTip('Opens a folder picker.'), run: openRepoDialog },
-    { label: 'Initialize new repository…', tip: actionTip('init', { path: '<folder>' }), run: initRepoDialog },
-  ];
   const recent = getRecent().filter((p) => p !== state.repo);
-  if (recent.length) {
-    items.push('-', { header: 'Recent' });
-    for (const p of recent) {
-      items.push({
+  const items = [
+    { label: 'Open…', tip: noGitTip('Opens a repository from a folder picker.'), run: openRepoDialog },
+    { label: 'Initialize…', tip: actionTip('init', { path: '<folder>' }, { desc: 'Creates a new, empty repository in a folder.' }), run: initRepoDialog },
+    {
+      label: 'Recent',
+      disabled: !recent.length,
+      submenu: recent.map((p) => ({
         label: basename(p),
         hint: p.length > 50 ? '…' + p.slice(-48) : p,
         tip: readTip([QUERIES.resolve(), QUERIES.status(), QUERIES.remotes()], p),
         run: () => openRepo(p),
-      });
-    }
-  }
+      })),
+    },
+  ];
   if (state.repo) {
     items.push('-');
     if (withRefresh) {
@@ -1516,11 +1500,11 @@ function repoMenuItems({ withRefresh = false } = {}) {
       });
     }
     items.push({
-      label: 'Copy repository path',
-      tip: noGitTip(state.repo),
+      label: 'Copy path',
+      tip: noGitTip(`Copies the repository's folder: ${state.repo}`),
       run: async () => (await copyText(state.repo)) && toast('Copied.'),
     });
-    items.push({ label: 'Close repository', tip: noGitTip('Returns to the start page.'), run: closeRepo });
+    items.push('-', { label: 'Close', tip: noGitTip('Closes the repository and returns to the start page.'), run: closeRepo });
   }
   return items;
 }
@@ -1544,7 +1528,7 @@ const hasRepoData = () => !!(state.repo && state.data && state.data.isRepo);
 /** Top-level menus: label, access key (Alt+key) and a builder that returns showMenu options. */
 const MENUS = [
   { label: 'Repository', key: 'r', build: () => ({ items: repoMenuItems({ withRefresh: true }), minWidth: 240 }) },
-  { label: 'Branch', key: 'b', needsRepo: true, build: (anchor) => branchMenu(anchor) },
+  { label: 'Branch', key: 'b', needsRepo: true, build: () => branchMenu() },
   { label: 'Changes', key: 'c', needsRepo: true, build: () => changesMenu() },
   { label: 'Remote', key: 'm', needsRepo: true, build: () => remoteMenu() },
   { label: 'View', key: 'v', build: () => viewMenu() },
@@ -1559,7 +1543,7 @@ function changesMenu() {
   const conflicts = filesOf('conflicts');
   const items = [
     {
-      label: 'Stage all changes',
+      label: 'Stage all',
       disabled: !unstaged.length,
       tip: unstaged.length ? actionTip('stageAll', {}, { desc: 'Adds all changes, including new and deleted files, to the next commit.' }) : noGitTip('Nothing to stage.'),
       run: () => runAction('stageAll'),
@@ -1571,7 +1555,7 @@ function changesMenu() {
       run: () => runAction('unstageAll'),
     },
     {
-      label: 'Discard all changes…',
+      label: 'Discard all…',
       danger: true,
       disabled: !unstaged.length,
       tip: unstaged.length
@@ -1588,6 +1572,7 @@ function changesMenu() {
   items.push({ label: 'Commit', disabled: !canCommit(), tip: commitTip, run: doCommit });
   items.push({
     label: 'Amend last commit',
+    toggle: true,
     checked: $('amend-check').checked,
     disabled: $('amend-check').disabled,
     tip: AMEND_TIP,
@@ -1610,7 +1595,7 @@ function remoteMenu() {
       item('Push', 'push', 'Pushed.'),
       '-',
       {
-        label: 'Remotes…',
+        label: 'Manage…',
         tip: readTip([QUERIES.remotes()], { desc: 'Shows, adds and removes the remote repositories (for example on GitHub) that this one fetches from and pushes to.' }),
         run: remotesDialog,
       },
@@ -1642,12 +1627,13 @@ function viewMenu() {
       '-',
       {
         label: 'Command log',
+        toggle: true,
         checked: settings.logVisible,
         hint: 'Ctrl+`',
         tip: noGitTip('Shows or hides the panel that lists every git command GitThing runs, with its output.'),
         run: () => setLogVisible(!settings.logVisible),
       },
-      { label: 'Show whitespace', checked: allWhitespaceShown(), tip: noGitTip(WS_DESC), run: toggleWhitespace },
+      { label: 'Show whitespace', toggle: true, checked: allWhitespaceShown(), tip: noGitTip(WS_DESC), run: toggleWhitespace },
       '-',
       { label: 'Larger code font', hint: `${settings.codeFontSize}px`, tip: noGitTip('Makes the code text larger.'), run: () => changeCodeFont(1) },
       { label: 'Smaller code font', tip: noGitTip('Makes the code text smaller.'), run: () => changeCodeFont(-1) },
@@ -1777,12 +1763,7 @@ function updateSettings(patch, { rerender = false } = {}) {
   settings = { ...settings, ...patch };
   saveSettings(settings);
   applySettings(settings);
-  updateWsToggle();
   if (rerender) renderContent();
-}
-
-function updateWsToggle() {
-  $('ws-toggle').setAttribute('aria-pressed', allWhitespaceShown() ? 'true' : 'false');
 }
 
 const allWhitespaceShown = () => settings.showTabs && settings.showEol && settings.showSpaces;
@@ -1884,18 +1865,6 @@ function wire() {
   $('log-close').addEventListener('click', () => setLogVisible(false));
   $('settings-btn').addEventListener('click', openSettings);
   setTip($('settings-btn'), infoTip('Settings', 'Font sizes, code font, tab size, whitespace markers and theme.'));
-
-  $('ws-toggle').addEventListener('click', toggleWhitespace);
-  setTip($('ws-toggle'), () => ({
-    title: settings.showTabs || settings.showSpaces || settings.showEol ? 'Hide whitespace' : 'Show whitespace',
-    desc: WS_DESC,
-    noCmd: true,
-  }));
-  $('font-dec').addEventListener('click', () => changeCodeFont(-1));
-  $('font-inc').addEventListener('click', () => changeCodeFont(1));
-  setTip($('font-dec'), () => ({ title: 'Smaller code font', desc: 'Makes the code text smaller.', note: `Currently ${settings.codeFontSize}px`, noCmd: true }));
-  setTip($('font-inc'), () => ({ title: 'Larger code font', desc: 'Makes the code text larger.', note: `Currently ${settings.codeFontSize}px`, noCmd: true }));
-  updateWsToggle();
 
   // tabs
   for (const tab of document.querySelectorAll('.tab')) {

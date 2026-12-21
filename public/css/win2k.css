@@ -53,9 +53,11 @@
   --add-bg: #ddf3dd;
   --add-ln: #c6e9c6;
   --add-text: inherit;
+  --add-ch: #a6dca6;
   --del-bg: #f7dada;
   --del-ln: #eec4c4;
   --del-text: inherit;
+  --del-ch: #eba3a3;
   --hunk-bg: #eeebe4;
   --hunk-text: #4a4a4a;
   --ws-color: #8c8c8c;
@@ -120,9 +122,11 @@
   --add-bg: #1e3a23;
   --add-ln: #24472a;
   --add-text: #c9f2c9;
+  --add-ch: #2f6a38;
   --del-bg: #4a2324;
   --del-ln: #5a2a2b;
   --del-text: #ffd0d0;
+  --del-ch: #823538;
   --hunk-bg: #2c2c33;
   --hunk-text: #b7b7c2;
   --ws-color: #7a7a84;
@@ -615,6 +619,10 @@ body.wrap .dl > .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dl.del { background: var(--del-bg); color: var(--del-text); }
 .dl.del > .ln { background: var(--del-ln); }
 .dl.del > .sg { color: var(--danger); font-weight: bold; }
+/* In-line changes: the changed words get a stronger color, the rest of the line is fainter. */
+.dl .same { opacity: 0.62; }
+.dl.add .ch { background: var(--add-ch); }
+.dl.del .ch { background: var(--del-ch); }
 .dl.marker { background: var(--ctrl-bg); }
 .diff-more { padding: 1em; text-align: center; font-family: var(--ui-font); }
 
@@ -705,7 +713,16 @@ body.ws-eol .eol { display: inline-block; }
 .menu-item.danger:hover, .menu-item.danger.active { background: var(--sel); color: var(--sel-text); }
 .menu-item[aria-disabled="true"] { color: var(--sh); text-shadow: 1px 1px 0 var(--hi); }
 .menu-item[aria-disabled="true"]:hover { background: none; color: var(--sh); }
-.menu-item .check-mark { width: 1em; flex: none; }
+.menu-item .check-mark { width: 1.3em; flex: none; }
+/* On/off items show a checkbox, so they read as a setting to toggle rather than a command. */
+.menu-box { position: relative; display: inline-block; width: 13px; height: 13px; vertical-align: -2px; background: var(--field); box-shadow: var(--sunken); }
+.menu-box.on::after {
+  content: ""; position: absolute; left: 4.5px; top: 1.5px; width: 3px; height: 7px;
+  border: solid var(--field-text); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.menu-item[aria-disabled="true"] .menu-box { background: var(--face); }
+.menu-item[aria-disabled="true"] .menu-box.on::after { border-color: var(--sh); }
+.menu-item .sub-arrow { margin-left: auto; padding-left: 1.5em; font-size: 0.7em; }
 .menu-item .hint { margin-left: auto; padding-left: 1.5em; opacity: 0.8; font-size: 0.92em; }
 .menu-sep { height: 2px; border-top: 1px solid var(--sh); border-bottom: 1px solid var(--hi); margin: 0.25em 0.2em; }
 .menu-header { padding: 0.3em 0.6em 0.15em; color: var(--muted); font-weight: bold; }
@@ -755,6 +772,20 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.3); }
 .grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 0.5em 1em; align-items: center; }
 .grid2 > label { font-weight: normal; }
 .grid2 input[type="number"] { width: 6em; }
+/* Number fields in Settings: up/down buttons after the number, instead of the browser's own. */
+.spin { display: inline-flex; align-items: stretch; }
+.spin input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.spin input[type="number"]::-webkit-inner-spin-button,
+.spin input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.spin-btns { display: flex; flex-direction: column; flex: none; }
+.spin-btn { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; min-height: 0; font: inherit; cursor: default; }
+.spin-btn::before { content: ""; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; }
+.spin-up::before { border-bottom: 4px solid currentColor; }
+.spin-down::before { border-top: 4px solid currentColor; }
+.spin-btns { width: 16px; }
+.spin-btn { border: 0; background: var(--face); color: var(--text); box-shadow: var(--raised); }
+.spin-btn:active { box-shadow: var(--pressed); }
+.spin-btn:active::before { transform: translate(1px, 1px); }
 .cmd-preview {
   margin: 0; padding: 0.5em 0.7em; background: var(--field); color: var(--field-text); box-shadow: var(--sunken);
   white-space: pre-wrap; word-break: break-all; font-size: 0.95em;

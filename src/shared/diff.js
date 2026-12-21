@@ -102,6 +102,8 @@ export function parseDiff(text) {
       newPath,
       status: 'modified',
       binary: false,
+      oldOid: null, // object ids from the "index" line, possibly abbreviated
+      newOid: null,
       oldMode: null,
       newMode: null,
       similarity: null,
@@ -203,6 +205,12 @@ export function parseDiff(text) {
       file.newPath = unquoteGitPath(raw.slice(8));
     } else if (raw.startsWith('similarity index ')) {
       file.similarity = raw.slice(17);
+    } else if (raw.startsWith('index ')) {
+      const m = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/.exec(raw);
+      if (m) {
+        file.oldOid = m[1];
+        file.newOid = m[2];
+      }
     } else if (raw.startsWith('--- ')) {
       const p = pathFromMarker(raw.slice(4));
       if (p === null) file.status = 'added';

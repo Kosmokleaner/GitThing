@@ -27,6 +27,14 @@ All notable changes to GitThing are listed here. The format follows
   the same small icons and size everywhere, and rows no longer shift when
   their buttons appear.
 - Toolbar buttons have small icons.
+- Shorter menu labels where the menu already names the thing: Repository ›
+  Open…, Initialize…, Copy path, Close; Branch › New…, Delete; Changes ›
+  Stage all, Discard all…; Remote › Manage….
+- Menu items that turn something on or off (View › Command log, View › Show
+  whitespace, Changes › Amend last commit) show a checkbox, empty or checked,
+  so they read as settings rather than commands.
+- The ¶, A− and A+ buttons above the diff are gone. Settings has the same
+  options, and so does the View menu in the Win2k theme.
 - File lists and the files of a commit list folders before files at every
   level, like a file explorer. Names sort case-insensitively, with numbers in
   numeric order.
@@ -35,10 +43,22 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Added
 
+- Diffs highlight the changed words within a changed line, and the unchanged
+  rest of that line is a little fainter. A removed line is paired with the
+  added line in the same place; lines that were rewritten completely are
+  shown as before. On by default; Settings can turn it off.
+- Binary files show their size before and after, e.g. "Size: 885 bytes →
+  4.6 KB (+3.8 KB)". The sizes come from one read-only
+  `git cat-file --batch-check` (and the file on disk for changes not yet
+  committed), which the command log lists.
+- Settings: the number fields (font sizes, tab size, diff context) have
+  up/down buttons after the number; holding one keeps counting.
+- Menus can have submenus. Repository › Recent lists the recent
+  repositories, and Branch › Delete lists the branches that can be deleted.
 - A status bar along the bottom: Ready/Working…, branch with ↑/↓ counts,
   number of changed files, and the git version.
 - Names and plain-language descriptions for every icon-only control: Refresh,
-  Settings, ¶ (whitespace), A−/A+, the row and section buttons, the ↑/↓
+  Settings, the row and section buttons, the ↑/↓
   counts, the branch button, the log panel's ✕ and the toast ✕. Fetch, Pull
   and Push now say what they do.
 

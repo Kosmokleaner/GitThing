@@ -27,6 +27,8 @@
   --add-ln: #ccffd8;
   --del-bg: #ffebe9;
   --del-ln: #ffd7d5;
+  --add-ch: #abf2bc;
+  --del-ch: #ffcecb;
   --hunk-bg: #ddf4ff;
   --hunk-text: #57606a;
   --ws-color: #8c959f;
@@ -66,6 +68,8 @@
   --add-ln: rgba(63, 185, 80, 0.3);
   --del-bg: rgba(248, 81, 73, 0.15);
   --del-ln: rgba(248, 81, 73, 0.3);
+  --add-ch: rgba(46, 160, 67, 0.4);
+  --del-ch: rgba(248, 81, 73, 0.4);
   --hunk-bg: rgba(56, 139, 253, 0.15);
   --hunk-text: #8b949e;
   --ws-color: #6e7681;
@@ -356,6 +360,10 @@ body.wrap .dl > .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dl.add > .ln { background: var(--add-ln); }
 .dl.del { background: var(--del-bg); }
 .dl.del > .ln { background: var(--del-ln); }
+/* In-line changes: the changed words get a stronger color, the rest of the line is fainter. */
+.dl .same { opacity: 0.62; }
+.dl.add .ch { background: var(--add-ch); border-radius: 2px; }
+.dl.del .ch { background: var(--del-ch); border-radius: 2px; }
 .dl.marker { background: var(--ctrl-bg); }
 .diff-more { padding: 1em; text-align: center; font-family: var(--ui-font); }
 
@@ -435,7 +443,16 @@ body.ws-eol .eol { display: inline-block; }
 .menu-item.danger:hover, .menu-item.danger.active { background: var(--danger); color: #fff; }
 .menu-item[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .menu-item[aria-disabled="true"]:hover { background: none; color: inherit; }
-.menu-item .check-mark { width: 1em; flex: none; }
+.menu-item .check-mark { width: 1.3em; flex: none; }
+/* On/off items show a checkbox, so they read as a setting to toggle rather than a command. */
+.menu-box { position: relative; display: inline-block; width: 13px; height: 13px; vertical-align: -2px; box-sizing: border-box; border: 1px solid var(--muted); border-radius: 3px; background: var(--bg); }
+.menu-box.on { background: var(--accent); border-color: var(--accent); }
+.menu-box.on::after {
+  content: ""; position: absolute; left: 3.5px; top: 0.5px; width: 3px; height: 7px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.menu-item:hover .menu-box, .menu-item.active .menu-box { border-color: var(--accent-text); }
+.menu-item .sub-arrow { margin-left: auto; padding-left: 1.5em; font-size: 0.7em; }
 .menu-item .hint { margin-left: auto; padding-left: 1.5em; opacity: 0.7; font-size: 0.9em; }
 .menu-sep { height: 1px; background: var(--border); margin: 0.3em 0; }
 .menu-header { padding: 0.35em 1em 0.15em; color: var(--muted); font-size: 0.85em; font-weight: 600; text-transform: uppercase; }
@@ -483,7 +500,25 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .row { display: flex; gap: 0.6em; align-items: center; flex-wrap: wrap; }
 .grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 0.5em 1em; align-items: center; }
 .grid2 > label { font-weight: 600; }
-.grid2 input[type="number"] { width: 6em; }
+.grid2 input[type="text"], .grid2 input[type="number"] {
+  padding: 0.3em 0.5em; border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
+}
+.grid2 input[type="number"] { width: 6em; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* Number fields in Settings: up/down buttons after the number, instead of the browser's own. */
+.spin { display: inline-flex; align-items: stretch; }
+.spin input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.spin input[type="number"]::-webkit-inner-spin-button,
+.spin input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.spin-btns { display: flex; flex-direction: column; flex: none; }
+.spin-btn { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0; min-height: 0; font: inherit; cursor: default; }
+.spin-btn::before { content: ""; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; }
+.spin-up::before { border-bottom: 4px solid currentColor; }
+.spin-down::before { border-top: 4px solid currentColor; }
+.spin-btns { width: 18px; margin-left: -1px; }
+.spin-btn { border: 1px solid var(--border); background: var(--bg-panel); color: var(--muted); }
+.spin-btn:hover { background: var(--bg-hover); color: var(--text); }
+.spin-up { border-top-right-radius: 6px; }
+.spin-down { border-top: 0; border-bottom-right-radius: 6px; }
 .cmd-preview {
   margin: 0; padding: 0.5em 0.7em; border-radius: 6px; background: var(--bg-panel); border: 1px solid var(--border);
   white-space: pre-wrap; word-break: break-all; font-size: 0.95em;

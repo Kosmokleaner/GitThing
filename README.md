@@ -34,10 +34,13 @@ behind every action.
   labels, and the full commit details and diff.
 - Command log panel: every git command with its time, duration, exit code,
   stdout and stderr.
+- Diffs highlight the changed words within a changed line and show the
+  rest of the line a little fainter (can be turned off in Settings). Binary
+  files show their size before and after.
 - Settings: UI and code font size, code font, tab size, show tabs (→),
   spaces (·) and line endings (CR / LF), line wrapping, diff context lines,
-  ignoring whitespace changes, and the theme: Win2k Light (default),
-  Win2k Dark, Modern Light or Modern Dark.
+  ignoring whitespace changes, highlighting changed words, and the theme:
+  Win2k Light (default), Win2k Dark, Modern Light or Modern Dark.
 - ASCII and Unicode everywhere: file names, branch names, commit messages and
   file content. Control characters, invisible characters (such as zero-width
   spaces), bidirectional-override characters and invalid UTF-8 are always
@@ -106,8 +109,8 @@ To get a `gitthing` command you can run anywhere, link it once with
 | Fetch, pull, push | **Remote** menu (Win2k), or the buttons in the top bar (Modern) |
 | Open a menu from the keyboard | `Alt` + the underlined letter, e.g. `Alt+B` for Branch (Win2k; on macOS only outside text fields) |
 | Show the command log | **View › Command log**, the **Command log** button, or ``Ctrl+` `` |
-| Show whitespace | **¶** in the diff toolbar (tabs, spaces, CR / LF) |
-| Code font size | **A−** / **A+** in the diff toolbar, or Settings |
+| Show whitespace | **View › Show whitespace** (Win2k), or Settings (tabs, spaces, CR / LF) |
+| Code font size | **View › Larger / Smaller code font** (Win2k), or Settings |
 
 GitThing refreshes when you switch back to its browser tab, so changes made in
 your editor or a terminal show up on their own.

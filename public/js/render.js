@@ -42,6 +42,69 @@ export function codePointLabel(cp) {
   return 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
 }
 
+// Words for the in-line diff: runs of letters, digits and _, runs of
+// whitespace, or any other single character.
+const WORD = /[\p{L}\p{N}_]+|\s+|[^]/gu;
+const MAX_CELLS = 250000; // skip very long lines (about 500 × 500 words)
+const MIN_SIMILARITY = 0.35; // share less than this and the lines count as rewritten
+
+/**
+ * Which parts of a removed line and its added replacement differ, word by
+ * word (a longest-common-subsequence over words).
+ *
+ * @param {string} a The removed line.
+ * @param {string} b The added line.
+ * @returns {{ del: number[][], add: number[][] } | null} [start, end) offsets
+ *   of the changed parts in each line, or null when the lines share too little
+ *   for a highlight to help, or are too long.
+ */
+export function changedRanges(a, b) {
+  const wa = a.match(WORD) || [];
+  const wb = b.match(WORD) || [];
+  const n = wa.length;
+  const m = wb.length;
+  if (!n || !m || n * m > MAX_CELLS) return null;
+  // lcs[i * (m + 1) + j]: common words of wa[i..] and wb[j..]
+  const lcs = new Uint16Array((n + 1) * (m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i * (m + 1) + j] =
+        wa[i] === wb[j] ? lcs[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(lcs[(i + 1) * (m + 1) + j], lcs[i * (m + 1) + j + 1]);
+    }
+  }
+  const sameA = new Uint8Array(n);
+  const sameB = new Uint8Array(m);
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (wa[i] === wb[j]) {
+      sameA[i++] = 1;
+      sameB[j++] = 1;
+    } else if (lcs[(i + 1) * (m + 1) + j] >= lcs[i * (m + 1) + j + 1]) i++;
+    else j++;
+  }
+  // Similarity counts only non-space characters, so shared indentation alone
+  // does not pair two unrelated lines.
+  const solid = (words, same, want) => words.reduce((t, w, k) => (same[k] === want && /\S/.test(w) ? t + w.length : t), 0);
+  const common = solid(wa, sameA, 1);
+  const total = common * 2 + solid(wa, sameA, 0) + solid(wb, sameB, 0);
+  if (!common || (common * 2) / total < MIN_SIMILARITY) return null;
+  const ranges = (words, same) => {
+    const out = [];
+    let pos = 0;
+    words.forEach((w, k) => {
+      if (!same[k]) {
+        const last = out[out.length - 1];
+        if (last && last[1] === pos) last[1] += w.length;
+        else out.push([pos, pos + w.length]);
+      }
+      pos += w.length;
+    });
+    return out;
+  };
+  const del = ranges(wa, sameA);
+  const add = ranges(wb, sameB);
+  return del.length || add.length ? { del, add } : null;
+}
+
 /**
  * Render one line of file content as HTML.
  *
@@ -57,9 +120,11 @@ export function codePointLabel(cp) {
  * @param {boolean} [opts.showSpaces] Wrap spaces so CSS can draw dots.
  * @param {boolean} [opts.noEol] The line has no trailing newline.
  * @param {boolean} [opts.eolMarkers=true] Append CR/LF badges.
+ * @param {number[][]} [opts.changes] [start, end) offsets of changed parts
+ *   (see changedRanges): wrapped in class "ch", the rest in class "same".
  * @returns {string}
  */
-export function renderCode(text, { showSpaces = false, noEol = false, eolMarkers = true } = {}) {
+export function renderCode(text, { showSpaces = false, noEol = false, eolMarkers = true, changes = null } = {}) {
   let body = text;
   let trailingCr = false;
   if (body.endsWith('\r')) {
@@ -75,8 +140,20 @@ export function renderCode(text, { showSpaces = false, noEol = false, eolMarkers
       plain = '';
     }
   };
+  const inChange = (i) => changes.some(([start, end]) => start <= i && i < end);
+  let part = null; // 'ch' or 'same' while changes are marked
+  const setPart = (next) => {
+    if (next === part) return;
+    flush();
+    if (part) out += '</span>';
+    if (next) out += `<span class="${next}">`;
+    part = next;
+  };
 
+  let i = 0;
   for (const ch of body) {
+    if (changes) setPart(inChange(i) ? 'ch' : 'same');
+    i += ch.length;
     const cp = ch.codePointAt(0);
     if (ch === '\t') {
       flush();
@@ -107,13 +184,28 @@ export function renderCode(text, { showSpaces = false, noEol = false, eolMarkers
     }
   }
   flush();
+  setPart(null);
 
   if (eolMarkers) {
-    if (trailingCr) out += '<span class="eol eol-cr" title="Carriage return (\\r)">CR</span>';
+    const crClass = changes && trailingCr && inChange(body.length) ? 'eol eol-cr ch' : 'eol eol-cr';
+    if (trailingCr) out += `<span class="${crClass}" title="Carriage return (\\r)">CR</span>`;
     if (!noEol) out += '<span class="eol eol-lf" title="Line feed (\\n)">LF</span>';
   }
   if (noEol) out += '<span class="noeol" title="No newline at end of file">no newline at end</span>';
   return out;
+}
+
+/** "512 bytes", "1.5 KB", "12 MB" (1 KB = 1024 bytes). */
+export function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = bytes / 1024;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  return `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} ${units[u]}`;
 }
 
 /** "2 days ago" style text. */

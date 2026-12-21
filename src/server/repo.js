@@ -179,6 +179,7 @@ export function createRepoService({ runGit }) {
       git(root, QUERIES.commitPatch(hash, u)),
     ]);
     const files = parseDiff(patch.stdout);
+    await addBinarySizes(root, files);
     const sortPath = (f) => f.newPath || f.oldPath || '';
     files.sort((a, b) => comparePaths(sortPath(a), sortPath(b)));
     return { commit: parseCommitInfo(info.stdout), files, truncated: patch.truncated };
@@ -200,7 +201,46 @@ export function createRepoService({ runGit }) {
       ignoreWhitespace: !!ignoreWhitespace,
     });
     const r = await git(root, args, { allowExit });
-    return { files: parseDiff(r.stdout), truncated: r.truncated };
+    const files = parseDiff(r.stdout);
+    await addBinarySizes(root, files, { worktree: mode !== 'staged' });
+    return { files, truncated: r.truncated };
+  }
+
+  /**
+   * Binary files get oldSize and newSize (bytes, or null where that side does
+   * not exist), since git's diff only says that they differ. Object sizes come
+   * from one git cat-file call; with `worktree`, the new side is the file on disk.
+   */
+  async function addBinarySizes(root, files, { worktree = false } = {}) {
+    const binaries = files.filter((f) => f.binary);
+    if (!binaries.length) return;
+    const real = (oid) => !!oid && !/^0+$/.test(oid);
+    const ids = [];
+    for (const f of binaries) {
+      if (real(f.oldOid)) ids.push(f.oldOid);
+      if (!worktree && real(f.newOid)) ids.push(f.newOid);
+    }
+    const sizes = new Map();
+    if (ids.length) {
+      const r = await runGit(QUERIES.objectSizes(), { cwd: root, stdin: ids.join('\n') + '\n' });
+      if (r.ok) {
+        r.stdout.split('\n').forEach((line, i) => {
+          const m = /^blob (\d+)$/.exec(line);
+          if (m && i < ids.length) sizes.set(ids[i], Number(m[1]));
+        });
+      }
+    }
+    for (const f of binaries) {
+      f.oldSize = real(f.oldOid) ? sizes.get(f.oldOid) ?? null : null;
+      f.newSize = null;
+      if (worktree && f.newPath && f.status !== 'deleted') {
+        try {
+          f.newSize = (await fs.stat(insideRepo(root, f.newPath))).size;
+        } catch {}
+      } else if (real(f.newOid)) {
+        f.newSize = sizes.get(f.newOid) ?? null;
+      }
+    }
   }
 
   /** Conflicted files are shown as-is so the conflict markers are visible. */

@@ -201,6 +201,30 @@ describe('repository workflow', () => {
     assert.equal(st.data.files[0].hunks[0].lines.filter((l) => l.type === 'add').length, 1);
   });
 
+  test('binary files report their size before and after', async () => {
+    const repo = makeRepo();
+    const sizes = (r) => [r.data.files[0].oldSize, r.data.files[0].newSize];
+    write(repo, 'img.bin', Buffer.from([0, 1, 2, 3, 0, 5]));
+    const u = await get('/api/diff', { repo, path: 'img.bin', mode: 'untracked' });
+    assert.equal(u.data.files[0].binary, true);
+    assert.deepEqual(sizes(u), [null, 6]);
+
+    git(repo, 'add', 'img.bin');
+    git(repo, 'commit', '-q', '-m', 'Add binary');
+    write(repo, 'img.bin', Buffer.from([0, 9, 9, 9, 9, 9, 9, 9, 9, 0]));
+    assert.deepEqual(sizes(await get('/api/diff', { repo, path: 'img.bin', mode: 'unstaged' })), [6, 10]);
+
+    await action(repo, 'stage', { paths: ['img.bin'] });
+    assert.deepEqual(sizes(await get('/api/diff', { repo, path: 'img.bin', mode: 'staged' })), [6, 10]);
+
+    git(repo, 'commit', '-q', '-m', 'Change binary');
+    const hash = git(repo, 'rev-parse', 'HEAD').trim();
+    assert.deepEqual(sizes(await get('/api/commit', { repo, hash })), [6, 10]);
+
+    git(repo, 'rm', '-q', 'img.bin');
+    assert.deepEqual(sizes(await get('/api/diff', { repo, path: 'img.bin', mode: 'staged' })), [10, null]);
+  });
+
   test('paths with glob characters are treated literally', async () => {
     const repo = makeRepo({ files: { 'a1.txt': '1\n', 'a[1].txt': '2\n' } });
     write(repo, 'a1.txt', 'changed\n');

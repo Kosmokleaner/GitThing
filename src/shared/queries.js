@@ -19,6 +19,8 @@ export const QUERIES = {
     return args;
   },
   lastMessage: () => ['log', '-1', '--format=%B'],
+  /** Reads object ids from stdin; prints "blob <size>" (or "<id> missing") per line, in order. */
+  objectSizes: () => ['cat-file', '--batch-check=%(objecttype) %(objectsize)'],
   commitInfo: (hash) => ['show', '-s', `--format=${COMMIT_FORMAT}`, hash],
   commitPatch: (hash, context = 3) => [
     'show',

@@ -2,7 +2,7 @@
 // and body classes.
 
 import { renderCode } from './render.js';
-import { h, openDialog } from './ui.js';
+import { h, openDialog, setTip } from './ui.js';
 
 // v2 stores only the settings that differ from DEFAULTS, so a changed
 // default reaches everyone who never picked that setting.
@@ -28,6 +28,7 @@ export const DEFAULTS = {
   showSpaces: false,
   showEol: false,
   wrapLines: false,
+  inlineChanges: true,
   contextLines: 3,
   ignoreWhitespace: false,
   sidebarWidth: 340,
@@ -148,7 +149,8 @@ export function settingsDialog(current) {
     wide: true,
     build({ body, onSubmit, footLeft, done }) {
       const num = (key, label, help) => {
-        const input = h('input', { type: 'number', id: `s-${key}`, min: LIMITS[key][0], max: LIMITS[key][1], value: draft[key] });
+        const [min, max] = LIMITS[key];
+        const input = h('input', { type: 'number', id: `s-${key}`, min, max, value: draft[key] });
         input.addEventListener('input', () => {
           const v = Number(input.value);
           if (Number.isFinite(v)) {
@@ -156,7 +158,30 @@ export function settingsDialog(current) {
             preview();
           }
         });
-        return [h('label', { for: `s-${key}` }, label), h('div', { class: 'row' }, input, help ? h('span', { class: 'muted' }, help) : null)];
+        // Up/down buttons after the number; holding one keeps counting.
+        const step = (d) => {
+          const v = Number(input.value);
+          input.value = String(Math.min(max, Math.max(min, (Number.isFinite(v) ? Math.round(v) : draft[key]) + d)));
+          input.dispatchEvent(new Event('input'));
+        };
+        const spinBtn = (d, name) => {
+          const b = h('button', { type: 'button', class: `spin-btn spin-${d > 0 ? 'up' : 'down'}`, tabindex: '-1', 'aria-label': `${name} ${label.toLowerCase()}` });
+          let timer = null;
+          const stop = () => clearTimeout(timer);
+          b.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault(); // keep the focus in the field
+            step(d);
+            const repeat = (delay) => (timer = setTimeout(() => (step(d), repeat(60)), delay));
+            repeat(400);
+          });
+          for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);
+          b.addEventListener('click', (e) => e.detail === 0 && step(d)); // Enter or Space
+          setTip(b, () => ({ title: name, desc: `${label}: ${input.value}${help === 'px' ? ' px' : ''}. Hold to keep counting; the arrow keys in the field work too.`, noCmd: true }));
+          return b;
+        };
+        const spin = h('span', { class: 'spin' }, input, h('span', { class: 'spin-btns' }, spinBtn(1, 'Increase'), spinBtn(-1, 'Decrease')));
+        return [h('label', { for: `s-${key}` }, label), h('div', { class: 'row' }, spin, help ? h('span', { class: 'muted' }, help) : null)];
       };
       const check = (key, label) => {
         const input = h('input', { type: 'checkbox', checked: draft[key] });
@@ -209,6 +234,7 @@ export function settingsDialog(current) {
           check('showEol', 'Show line endings (CR / LF)'),
         ),
         h('div', { class: 'row' }, check('wrapLines', 'Wrap long lines'), check('ignoreWhitespace', 'Ignore whitespace changes in diffs (git diff -w)')),
+        h('div', { class: 'row' }, check('inlineChanges', 'Highlight the changed words in changed lines')),
         h('div', { class: 'muted' }, 'Preview'),
       );
 

@@ -162,6 +162,7 @@ export function closeMenu() {
   if (!openMenu) return;
   const m = openMenu;
   openMenu = null;
+  if (m.cleanup) m.cleanup();
   m.el.remove();
   hideTip();
   document.removeEventListener('mousedown', m.onDown, true);
@@ -174,7 +175,10 @@ export function closeMenu() {
 
 /**
  * Show a menu at a position.
- * Items: { label, run, tip, disabled, danger, checked, radio, hint } | '-' | { header }.
+ * Items: { label, run, tip, disabled, danger, checked, toggle, radio, hint, submenu } | '-' | { header }.
+ * `toggle`: an on/off setting, drawn as a checkbox (checked or empty), not a command.
+ * `radio`: one choice of several, drawn with a dot when `checked`.
+ * `submenu`: items of a menu that opens to the side (on hover, click or →).
  * `keepOpenOn`: an element whose clicks don't close the menu (the menu bar handles those itself).
  * `onClose`: called after the menu closes, however it closes.
  * `focusFirst`: select the first enabled item, as when a menu is opened from the keyboard.
@@ -183,26 +187,80 @@ export function closeMenu() {
  */
 export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Filter…', minWidth, keepOpenOn, onClose, focusFirst = false }) {
   closeMenu();
-  const el = h('div', { class: 'menu', role: 'menu' });
-  if (minWidth) el.style.minWidth = `${minWidth}px`;
-  const list = h('div', { class: 'menu-items' });
+  const enabled = (b) => b.getAttribute('aria-disabled') !== 'true';
+
+  // A panel is one list of items: the menu itself or its open submenu.
+  const panel = () => {
+    const p = { el: h('div', { class: 'menu', role: 'menu' }), list: h('div', { class: 'menu-items' }), buttons: [], items: [], active: -1 };
+    p.el.append(p.list);
+    p.setActive = (i, focus = true) => {
+      p.buttons.forEach((b, k) => b.classList.toggle('active', k === i));
+      p.active = i;
+      if (focus && p.buttons[i]) p.buttons[i].focus({ preventScroll: false });
+    };
+    p.move = (step) => {
+      if (!p.buttons.length) return;
+      let i = p.active;
+      for (let n = 0; n < p.buttons.length; n++) {
+        i = (i + step + p.buttons.length) % p.buttons.length;
+        if (enabled(p.buttons[i])) break;
+      }
+      p.setActive(i);
+    };
+    p.firstEnabled = () => p.buttons.findIndex(enabled);
+    return p;
+  };
+
+  const main = panel();
+  if (minWidth) main.el.style.minWidth = `${minWidth}px`;
   let filterInput = null;
   if (filter) {
     filterInput = h('input', { type: 'text', placeholder: filterPlaceholder, 'aria-label': filterPlaceholder });
-    el.append(h('div', { class: 'menu-filter' }, filterInput));
+    main.el.prepend(h('div', { class: 'menu-filter' }, filterInput));
   }
-  el.append(list);
 
-  const buttons = [];
-  const render = (query = '') => {
-    list.textContent = '';
-    buttons.length = 0;
+  let sub = null; // the open submenu panel; sub.owner is its item in the main panel
+  let subTimer = null;
+  const closeSub = () => {
+    clearTimeout(subTimer);
+    if (!sub) return;
+    sub.el.remove();
+    sub = null;
+    hideTip();
+  };
+  const openSub = (btn, item, focus) => {
+    clearTimeout(subTimer);
+    if (!sub || sub.owner !== btn) {
+      closeSub();
+      sub = panel();
+      sub.owner = btn;
+      fill(sub, item.submenu);
+      document.body.append(sub.el);
+      const r = btn.getBoundingClientRect();
+      const m = main.el.getBoundingClientRect();
+      const sr = sub.el.getBoundingClientRect();
+      let left = m.right - 3;
+      if (left + sr.width > innerWidth - 4) left = Math.max(4, m.left - sr.width + 3);
+      sub.el.style.left = `${left}px`;
+      sub.el.style.top = `${Math.max(4, Math.min(r.top - 3, innerHeight - sr.height - 4))}px`;
+      sub.el.addEventListener('mouseenter', () => {
+        clearTimeout(subTimer);
+        main.setActive(main.buttons.indexOf(btn), false);
+      });
+    }
+    if (focus) sub.setActive(sub.firstEnabled());
+  };
+
+  const fill = (p, list, query = '') => {
+    p.list.textContent = '';
+    p.buttons.length = 0;
+    p.items.length = 0;
     const q = query.trim().toLowerCase();
     let pendingHeader = null;
     let pendingSep = false;
-    for (const item of items) {
+    for (const item of list) {
       if (item === '-') {
-        pendingSep = list.childElementCount > 0;
+        pendingSep = p.list.childElementCount > 0;
         continue;
       }
       if (item.header) {
@@ -210,52 +268,67 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
         continue;
       }
       if (q && !item.label.toLowerCase().includes(q) && !item.sticky) continue;
-      if (pendingSep) list.append(h('div', { class: 'menu-sep', role: 'separator' }));
+      if (pendingSep) p.list.append(h('div', { class: 'menu-sep', role: 'separator' }));
       pendingSep = false;
-      if (pendingHeader) list.append(h('div', { class: 'menu-header' }, pendingHeader));
+      if (pendingHeader) p.list.append(h('div', { class: 'menu-header' }, pendingHeader));
       pendingHeader = null;
       const btn = h(
         'button',
         {
           type: 'button',
           class: 'menu-item' + (item.danger ? ' danger' : ''),
-          role: 'menuitem',
+          role: item.toggle ? 'menuitemcheckbox' : item.radio ? 'menuitemradio' : 'menuitem',
+          'aria-checked': item.toggle || item.radio ? String(!!item.checked) : null,
           'aria-disabled': item.disabled ? 'true' : null,
+          'aria-haspopup': item.submenu ? 'menu' : null,
         },
-        h('span', { class: 'check-mark' }, item.checked ? (item.radio ? '•' : '✓') : ''),
+        h(
+          'span',
+          { class: 'check-mark' },
+          item.toggle ? h('span', { class: 'menu-box' + (item.checked ? ' on' : '') }) : item.checked ? (item.radio ? '•' : '✓') : '',
+        ),
         h('span', { class: 'label' }, item.label),
-        item.hint ? h('span', { class: 'hint' }, item.hint) : null,
+        item.submenu ? h('span', { class: 'sub-arrow' }, '►') : item.hint ? h('span', { class: 'hint' }, item.hint) : null,
       );
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         if (item.disabled) return;
+        if (item.submenu) {
+          openSub(btn, item, e.detail === 0); // from the keyboard: into the submenu
+          return;
+        }
         closeMenu();
         item.run && item.run();
       });
-      btn.addEventListener('mousemove', () => setActive(buttons.indexOf(btn), false));
+      btn.addEventListener('mousemove', () => p.setActive(p.buttons.indexOf(btn), false));
+      if (p === main) {
+        // Hovering opens a submenu after a moment, and closes it when moving on.
+        btn.addEventListener('mouseenter', () => {
+          clearTimeout(subTimer);
+          if (item.submenu && !item.disabled) {
+            if (!sub || sub.owner !== btn) subTimer = setTimeout(() => openSub(btn, item, false), 200);
+          } else if (sub) {
+            subTimer = setTimeout(closeSub, 300);
+          }
+        });
+      }
       if (item.tip) setTip(btn, item.tip);
       if (item.sticky) btn.dataset.sticky = '1';
-      buttons.push(btn);
-      list.append(btn);
+      p.buttons.push(btn);
+      p.items.push(item);
+      p.list.append(btn);
     }
-    if (!buttons.length) list.append(h('div', { class: 'menu-header' }, 'Nothing found'));
+    if (!p.buttons.length) p.list.append(h('div', { class: 'menu-header' }, 'Nothing found'));
   };
 
-  let active = -1;
-  const setActive = (i, focus = true) => {
-    buttons.forEach((b, k) => b.classList.toggle('active', k === i));
-    active = i;
-    if (focus && buttons[i]) {
-      buttons[i].focus({ preventScroll: false });
-    }
-  };
-
-  render();
+  fill(main, items);
   if (filterInput) filterInput.addEventListener('input', () => {
-    render(filterInput.value);
-    setActive(-1, false);
+    closeSub();
+    fill(main, items, filterInput.value);
+    main.setActive(-1, false);
   });
 
+  const el = main.el;
   document.body.append(el);
   const r = el.getBoundingClientRect();
   const left = Math.max(4, Math.min(x, innerWidth - r.width - 4));
@@ -264,38 +337,47 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
   el.style.top = `${top}px`;
 
   const onDown = (e) => {
-    if (!el.contains(e.target) && !(keepOpenOn && keepOpenOn.contains(e.target))) closeMenu();
+    const t = e.target;
+    if (!el.contains(t) && !(sub && sub.el.contains(t)) && !(keepOpenOn && keepOpenOn.contains(t))) closeMenu();
   };
   const onKey = (e) => {
-    if (e.key === 'Escape') {
+    const inSub = !!sub && sub.active >= 0;
+    if (e.key === 'Escape' || (e.key === 'ArrowLeft' && inSub)) {
       e.preventDefault();
       e.stopPropagation();
-      closeMenu();
+      if (sub) {
+        // Close only the submenu and go back to its item.
+        const owner = sub.owner;
+        closeSub();
+        main.setActive(main.buttons.indexOf(owner));
+      } else {
+        closeMenu();
+      }
+    } else if (e.key === 'ArrowRight' && !inSub && document.activeElement !== filterInput) {
+      const item = main.items[main.active];
+      if (item && item.submenu && !item.disabled) {
+        e.preventDefault();
+        e.stopPropagation(); // not on to the menu bar
+        openSub(main.buttons[main.active], item, true);
+      }
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!buttons.length) return;
-      const step = e.key === 'ArrowDown' ? 1 : -1;
-      let i = active;
-      for (let n = 0; n < buttons.length; n++) {
-        i = (i + step + buttons.length) % buttons.length;
-        if (buttons[i].getAttribute('aria-disabled') !== 'true') break;
-      }
-      setActive(i);
+      (inSub ? sub : main).move(e.key === 'ArrowDown' ? 1 : -1);
     } else if (e.key === 'Enter' && document.activeElement === filterInput) {
       e.preventDefault();
       // With a filter typed, Enter picks the first match, not a pinned item.
-      const enabled = buttons.filter((b) => b.getAttribute('aria-disabled') !== 'true');
-      const first = (filterInput.value.trim() && enabled.find((b) => !b.dataset.sticky)) || enabled[0];
+      const ok = main.buttons.filter(enabled);
+      const first = (filterInput.value.trim() && ok.find((b) => !b.dataset.sticky)) || ok[0];
       if (first) first.click();
     }
   };
-  openMenu = { el, onDown, onKey, onClose, restoreFocus: document.activeElement };
+  openMenu = { el, onDown, onKey, onClose, cleanup: closeSub, restoreFocus: document.activeElement };
   document.addEventListener('mousedown', onDown, true);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', closeMenu);
   window.addEventListener('resize', closeMenu);
   if (filterInput) filterInput.focus();
-  else if (focusFirst) setActive(buttons.findIndex((b) => b.getAttribute('aria-disabled') !== 'true'));
+  else if (focusFirst) main.setActive(main.firstEnabled());
   else el.focus?.();
   return el;
 }

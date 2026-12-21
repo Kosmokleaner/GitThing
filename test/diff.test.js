@@ -116,6 +116,8 @@ test('binary files and mode changes', () => {
   ].join('\n');
   const [bin, mode] = parseDiff(text);
   assert.equal(bin.binary, true);
+  assert.equal(bin.oldOid, '1');
+  assert.equal(bin.newOid, '2');
   assert.equal(mode.oldMode, '100644');
   assert.equal(mode.newMode, '100755');
   assert.equal(mode.hunks.length, 0);
