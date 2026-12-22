@@ -98,9 +98,13 @@
 
       <div class="tab-panel" id="history-panel" hidden>
         <div class="history-toolbar">
+          <button class="btn small" id="graph-since" type="button" hidden></button>
+          <span class="graph-summary" id="graph-summary" hidden></span>
           <label class="check"><input type="checkbox" id="history-all"> All branches</label>
         </div>
+        <div class="graph-note" id="graph-note" hidden></div>
         <ul class="commit-list" id="commit-list" tabindex="0"></ul>
+        <div class="graph-legend" id="graph-legend" hidden></div>
         <div class="history-more" id="history-more" hidden><button class="btn small" type="button">Load more</button></div>
       </div>
 

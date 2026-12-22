@@ -44,6 +44,7 @@ const state = {
   showAllLines: false,
   history: { commits: [], hasMore: false, loading: false, all: false, key: null },
   stash: { list: [], loaded: false },
+  graph: null, // last /api/graph answer while the History tab shows the graph
 };
 
 /* ------------------------------------------------------------------ */
@@ -636,7 +637,6 @@ function showFileMenu(section, files, x, y) {
     items.push({ label: `Stage${many}`, tip: actionTip('stage', s), run: () => runAction('stage', s) });
     items.push({
       label: `Discard changes${many}…`,
-      danger: true,
       tip: actionTip('discard', discardParams(files)),
       run: () => discard(files),
     });
@@ -1020,15 +1020,7 @@ function renderContentHead() {
       }
       title.append(' ', h('span', { class: 'stat-add' }, `+${add}`), ' ', h('span', { class: 'stat-del' }, `−${del}`));
     }
-    if (v.section === 'unstaged') {
-      btn('Discard…', actionTip('discard', discardParams([f])), () => discard([f]));
-      btn('Stage', actionTip('stage', { paths: [f.path] }), () => runAction('stage', { paths: [f.path] }));
-    } else if (v.section === 'staged') {
-      const p = unstageParams([f]);
-      btn('Unstage', actionTip('unstage', p), () => runAction('unstage', p));
-    } else {
-      btn('Mark resolved', actionTip('stage', { paths: [f.path] }), () => runAction('stage', { paths: [f.path] }));
-    }
+    // No Stage / Discard buttons here: the file's row has them, and its right-click menu.
   } else if (v.kind === 'commit') {
     title.append(h('strong', {}, `Commit ${v.hash.slice(0, 10)}`));
     if (r && r.commit) title.append(h('span', { class: 'mode' }, r.commit.message.split('\n')[0]));
@@ -1184,12 +1176,36 @@ function historyKey() {
 async function loadHistory(reset) {
   const hist = state.history;
   const list = $('commit-list');
+  if (hist.loading) return;
   if (reset) {
     hist.commits = [];
     hist.hasMore = false;
     list.textContent = '';
+    state.graph = null;
+    if (!hist.all) {
+      // The current branch: the graph, unless there's nothing to draw (then the plain list).
+      hist.loading = true;
+      const key = historyKey();
+      let g = null;
+      try {
+        g = await api.graph(state.repo, graphStartParams());
+      } catch (err) {
+        showError(err);
+      } finally {
+        hist.loading = false;
+      }
+      if (key !== historyKey()) return;
+      state.graph = g;
+      renderGraphToolbar();
+      if (g && g.mode !== 'plain') {
+        renderGraph(g);
+        hist.key = key;
+        return;
+      }
+    } else {
+      renderGraphToolbar();
+    }
   }
-  if (hist.loading) return;
   hist.loading = true;
   const key = historyKey();
   try {
@@ -1207,6 +1223,218 @@ async function loadHistory(reset) {
   } finally {
     hist.loading = false;
   }
+}
+
+/* ---------- commit graph ---------- */
+
+// Where the graph starts, per repository and branch: { hash } or { all: true }; none = automatic.
+const GRAPH_START_KEY = 'gitthing.graphStart.v1';
+function graphStarts() {
+  try {
+    return JSON.parse(localStorage.getItem(GRAPH_START_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+const graphStartKey = () => `${state.repo}\n${(state.data && state.data.branch.head) || ''}`;
+const graphStart = () => graphStarts()[graphStartKey()] || null;
+function graphStartParams() {
+  const s = graphStart();
+  return s && s.all ? { all: true } : s && s.hash ? { root: s.hash } : {};
+}
+function setGraphStart(choice) {
+  const all = graphStarts();
+  if (choice) all[graphStartKey()] = choice;
+  else delete all[graphStartKey()];
+  try {
+    localStorage.setItem(GRAPH_START_KEY, JSON.stringify(all));
+  } catch {
+    /* storage full or blocked: the choice lasts until the page reloads */
+  }
+  loadHistory(true);
+}
+
+const DOT_TITLES = {
+  pushed: 'Pushed (square: on the remote)',
+  local: 'Not pushed yet (circle: only here)',
+  push: 'To push (circle: only here)',
+  pull: 'To pull (square: on the remote)',
+  root: 'Where it begins',
+};
+
+function sinceLabel(g) {
+  if (g.source === 'created') return 'Since the branch was made';
+  if (g.source === 'mergeBase') return `Since it splits from ${g.mergeBase.base}`;
+  if (g.source === 'chosen') return `Since ${g.root ? g.root.short : 'commit'}`;
+  return 'Whole history';
+}
+
+function legendDot(kind, text) {
+  return h('span', { class: 'legend-item' }, h('span', { class: `legend-dot dot-${kind}` }), text);
+}
+
+function renderGraphToolbar() {
+  const g = state.graph;
+  const since = $('graph-since');
+  const summary = $('graph-summary');
+  const legend = $('graph-legend');
+  const note = $('graph-note');
+  const branchMode = !!g && !state.history.all && (g.mode === 'branch' || g.source === 'all');
+  since.hidden = !branchMode;
+  if (branchMode) since.textContent = `${sinceLabel(g)} ▾`;
+  const upstream = !!g && g.mode === 'upstream';
+  summary.hidden = !upstream;
+  if (upstream) summary.textContent = `${g.branch} vs ${g.upstream}: ${g.push.length} to push, ${g.pull.length} to pull`;
+  legend.textContent = '';
+  legend.hidden = !g || g.mode === 'plain';
+  if (g && g.mode === 'branch') legend.append(legendDot('pushed', 'pushed'), legendDot('local', 'not pushed yet'), legendDot('root', 'where the branch begins'));
+  if (upstream) legend.append(legendDot('push', 'to push'), legendDot('pull', 'to pull'), legendDot('root', 'where they split'));
+  note.hidden = !(g && g.note);
+  note.textContent = (g && g.note) || '';
+}
+
+/**
+ * Rows of the graph. Each row has one entry per lane: a dot, lines above
+ * (up) and below (down) it, a line passing by, or the bend where the second
+ * lane joins the first at the bottom.
+ */
+function graphRows(g) {
+  const rows = [];
+  if (g.mode === 'branch') {
+    const unpushed = new Set(g.unpushed);
+    g.commits.forEach((c, i) => rows.push({ c, lanes: [{ dot: unpushed.has(c.hash) ? 'local' : 'pushed', up: i > 0, down: true }] }));
+    if (g.truncated) rows.push({ more: true, lanes: [{ up: true, down: true, dashed: true }] });
+    if (!g.commits.length) rows.push({ empty: 'No commits on this branch since it began.', lanes: [null] });
+    rows.push({ c: g.root, root: true, lanes: [{ dot: 'root', up: g.commits.length > 0, down: false }] });
+    return rows;
+  }
+  // upstream: to push on the left, to pull on the right, in date order.
+  const time = (c) => Date.parse(c.date) || 0;
+  const seen = [false, false];
+  let i = 0;
+  let j = 0;
+  while (i < g.push.length || j < g.pull.length) {
+    const left = j >= g.pull.length || (i < g.push.length && time(g.push[i]) >= time(g.pull[j]));
+    const lane = left ? 0 : 1;
+    const c = left ? g.push[i++] : g.pull[j++];
+    rows.push({ c, lanes: [0, 1].map((k) => (k === lane ? { dot: k === 0 ? 'push' : 'pull', up: seen[k], down: true } : seen[k] ? { up: true, down: true } : null)) });
+    seen[lane] = true;
+  }
+  if (g.truncated) rows.push({ more: true, lanes: [seen[0] ? { up: true, down: true, dashed: true } : null, seen[1] ? { up: true, down: true, dashed: true } : null] });
+  rows.push({ c: g.root, root: true, lanes: [{ dot: 'root', up: seen[0], down: false }, seen[1] ? { elbow: true } : null] });
+  return rows;
+}
+
+function laneEl(l, k, g) {
+  const color = g.mode === 'upstream' ? (k === 0 ? 'push' : 'pull') : 'branch';
+  if (!l) return h('span', { class: 'lane' });
+  const cls = ['lane', `lane-${color}`];
+  if (l.elbow) cls.push('elbow');
+  if (l.up) cls.push('up');
+  if (l.down) cls.push('down');
+  if (l.dashed) cls.push('dashed');
+  return h('span', { class: cls.join(' ') }, l.dot ? h('span', { class: `dot dot-${l.dot}`, title: DOT_TITLES[l.dot] }) : null);
+}
+
+function renderGraph(g) {
+  const hist = state.history;
+  const list = $('commit-list');
+  list.textContent = '';
+  const rows = graphRows(g);
+  hist.commits = rows.filter((r) => r.c).map((r) => r.c);
+  hist.hasMore = false;
+  $('history-more').hidden = true;
+  for (const r of rows) {
+    const lanes = h('span', { class: 'lanes' }, ...r.lanes.map((l, k) => laneEl(l, k, g)));
+    if (!r.c) {
+      list.append(h('li', { class: 'commit graph-row info' }, lanes, h('div', { class: 'commit-text muted' }, r.empty || `More commits not shown (only the latest 300).`)));
+      continue;
+    }
+    const li = commitItem(r.c);
+    const text = h('div', { class: 'commit-text' });
+    text.append(...li.childNodes);
+    if (r.root) {
+      li.classList.add('root');
+      text.querySelector('.subject').prepend(h('span', { class: 'graph-tag' }, g.mode === 'upstream' ? 'they split here' : g.source === 'chosen' ? 'starts here' : 'branch begins here'));
+    }
+    li.classList.add('graph-row');
+    li.append(lanes, text);
+    list.append(li);
+  }
+  markCurrentCommit();
+}
+
+function showSinceMenu() {
+  const g = state.graph;
+  if (!g) return;
+  const choice = graphStart();
+  const r = $('graph-since').getBoundingClientRect();
+  const short = (hash) => hash.slice(0, 7);
+  const created = g.created && g.created.inHistory ? g.created : null;
+  // git writes "Created from HEAD" (or HEAD~2, …) when a branch starts where you are: no name worth showing.
+  const from = created && !/^HEAD\b/.test(created.from) ? `from ${created.from} · ` : '';
+  const autoHint = created ? `${from}${short(created.hash)}` : g.mergeBase ? `splits from ${g.mergeBase.base} · ${short(g.mergeBase.hash)}` : 'whole history';
+  const known = new Set([created && created.hash, g.mergeBase && g.mergeBase.hash].filter(Boolean));
+  const items = [
+    {
+      label: 'Automatic',
+      hint: autoHint,
+      checked: !choice,
+      tip: infoTip(
+        'Automatic',
+        "Starts at the commit this branch was made at, as git's reflog remembers it. Without that entry (it expires after 90 days, and a rebase moves the branch away from it), where the branch splits from the default branch.",
+      ),
+      run: () => setGraphStart(null),
+    },
+  ];
+  if (created) {
+    items.push({
+      label: 'When the branch was made',
+      hint: `${short(created.hash)}${created.date ? ` · ${relativeTime(created.date)}` : ''}`,
+      checked: !!choice && choice.hash === created.hash,
+      tip: readTip([QUERIES.branchReflog(g.branch)], { desc: `The commit the branch was created at${from ? `, from ${created.from}` : ''}.` }),
+      run: () => setGraphStart({ hash: created.hash }),
+    });
+  }
+  if (g.mergeBase && !(created && created.hash === g.mergeBase.hash)) {
+    items.push({
+      label: `Where it splits from ${g.mergeBase.base}`,
+      hint: short(g.mergeBase.hash),
+      checked: !!choice && choice.hash === g.mergeBase.hash && !(created && created.hash === g.mergeBase.hash),
+      tip: readTip([QUERIES.mergeBase('HEAD', g.mergeBase.base)], { desc: `The newest commit this branch and ${g.mergeBase.base} have in common.` }),
+      run: () => setGraphStart({ hash: g.mergeBase.hash }),
+    });
+  }
+  items.push({
+    label: 'Commit…',
+    hint: choice && choice.hash && !known.has(choice.hash) ? short(choice.hash) : '',
+    checked: !!choice && !!choice.hash && !known.has(choice.hash),
+    tip: infoTip('Commit…', 'Starts the graph at a commit you enter. Right-click a commit › "Start the graph here" does the same.'),
+    run: chooseGraphStartDialog,
+  });
+  items.push('-');
+  items.push({
+    label: 'Whole history',
+    checked: !!choice && !!choice.all,
+    tip: infoTip('Whole history', "Shows the branch's whole history as a plain list, without the graph."),
+    run: () => setGraphStart({ all: true }),
+  });
+  showMenu({ x: r.left, y: r.bottom, items, minWidth: 260 });
+}
+
+async function chooseGraphStartDialog() {
+  const values = await promptDialog({
+    title: 'Start the graph at a commit',
+    okLabel: 'Show',
+    fields: [{ name: 'hash', label: 'Commit hash', placeholder: 'e.g. 1a2b3c4', help: 'At least 4 characters. It must be in the current branch’s history.' }],
+  });
+  if (!values) return;
+  const hash = values.hash.trim();
+  if (!/^[0-9a-fA-F]{4,64}$/.test(hash)) {
+    toast('Enter a commit hash (letters a–f and digits, at least 4 characters).', { type: 'error' });
+    return;
+  }
+  setGraphStart({ hash });
 }
 
 function commitItem(c) {
@@ -1232,10 +1460,23 @@ function markCurrentCommit() {
 
 function showCommitMenu(c, x, y) {
   const createParams = (name) => ({ name, startPoint: c.short, checkout: true });
+  const g = state.graph;
+  const graphStartItems =
+    g && (g.mode === 'branch' || g.source === 'all') && !state.history.all
+      ? [
+          {
+            label: 'Start the graph here',
+            tip: infoTip('Start the graph here', 'Shows this branch only from this commit on. Remembered for this branch; change it with the "Since" button.'),
+            run: () => setGraphStart({ hash: c.hash }),
+          },
+          '-',
+        ]
+      : [];
   showMenu({
     x,
     y,
     items: [
+      ...graphStartItems,
       {
         label: 'Create branch here…',
         tip: actionTip('createBranch', createParams('<name>')),
@@ -1319,7 +1560,6 @@ async function branchMenu() {
       sticky: true,
       submenu: deletable.map((b) => ({
         label: b.name,
-        danger: true,
         tip: actionTip('deleteBranch', { name: b.name }),
         run: () => deleteBranch(b.name),
       })),
@@ -2272,6 +2512,13 @@ function wire() {
   setTip($('amend-check').parentElement, AMEND_TIP);
 
   // history
+  $('graph-since').addEventListener('click', showSinceMenu);
+  setTip($('graph-since'), () => {
+    const g = state.graph;
+    const desc = 'Where the graph begins. It shows only this branch’s own commits from there on. Click to change it.';
+    if (!g) return { title: 'Since', desc, noCmd: true };
+    return readTip([QUERIES.branchReflog(g.branch), QUERIES.laneLog('HEAD', g.root ? g.root.short : null, 301)], { title: sinceLabel(g), desc })();
+  });
   $('history-all').addEventListener('change', () => {
     state.history.all = $('history-all').checked;
     loadHistory(true);

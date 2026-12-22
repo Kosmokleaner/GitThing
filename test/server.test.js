@@ -398,6 +398,78 @@ describe('repository workflow', () => {
     assert.equal(fs.existsSync(path.join(repo, 'other.txt')), true);
   });
 
+  test('graph: a feature branch shows its own commits down to where it was made', async () => {
+    const repo = makeRepo({ files: { 'a.txt': 'a\n' } });
+    const commit = (file, msg) => {
+      write(repo, file, msg + '\n');
+      git(repo, 'add', '-A');
+      git(repo, 'commit', '-q', '-m', msg);
+      return git(repo, 'rev-parse', 'HEAD').trim();
+    };
+    const m2 = commit('m.txt', 'main 2');
+    git(repo, 'switch', '-q', '-c', 'feature/ä');
+    commit('f.txt', 'feature 1');
+    git(repo, 'switch', '-q', 'main');
+    commit('m.txt', 'main 3'); // on main after branching: not part of the branch
+    git(repo, 'switch', '-q', 'feature/ä');
+    git(repo, 'merge', '-q', '--no-edit', 'main'); // merged in: one row, first parent only
+    commit('f.txt', 'feature 2');
+
+    let g = (await get('/api/graph', { repo })).data;
+    assert.equal(g.mode, 'branch');
+    assert.equal(g.source, 'created');
+    assert.equal(g.created.from, 'HEAD');
+    assert.equal(g.root.hash, m2, 'it starts where the branch was made');
+    assert.deepEqual(g.commits.map((c) => c.subject), ['feature 2', "Merge branch 'main' into feature/ä", 'feature 1']);
+    assert.equal(g.unpushed.length, 3, 'no remote: nothing is pushed');
+    assert.equal(g.mergeBase.base, 'main');
+
+    // A chosen start, then one that isn't in the branch's history.
+    const f1 = g.commits[2].hash;
+    g = (await get('/api/graph', { repo, root: f1 })).data;
+    assert.equal(g.source, 'chosen');
+    assert.deepEqual(g.commits.map((c) => c.subject), ['feature 2', "Merge branch 'main' into feature/ä"]);
+    git(repo, 'switch', '-q', '-c', 'side', m2);
+    const side = commit('s.txt', 'side');
+    git(repo, 'switch', '-q', 'feature/ä');
+    g = (await get('/api/graph', { repo, root: side })).data;
+    assert.equal(g.source, 'created');
+    assert.match(g.note, /isn't in this branch's history/);
+
+    // The whole history is the plain list.
+    g = (await get('/api/graph', { repo, all: '1' })).data;
+    assert.equal(g.mode, 'plain');
+    assert.equal((await get('/api/graph', { repo, root: '--all' })).status, 400);
+  });
+
+  test('graph: the default branch shows what is to push and to pull', async () => {
+    const repo = makeRepo({ files: { 'a.txt': 'a\n' } });
+    const remote = tempDir('remote');
+    git(remote, 'init', '-q', '--bare', '-b', 'main', '.');
+    git(repo, 'remote', 'add', 'origin', remote);
+    git(repo, 'push', '-q', '-u', 'origin', 'main');
+    git(repo, 'remote', 'set-head', 'origin', 'main');
+    assert.equal((await get('/api/graph', { repo })).data.mode, 'plain', 'nothing to push or pull');
+
+    const other = tempDir('clone');
+    git(other, 'clone', '-q', remote, '.');
+    write(other, 'b.txt', 'b\n');
+    git(other, 'add', '-A');
+    git(other, 'commit', '-q', '-m', 'theirs');
+    git(other, 'push', '-q', 'origin', 'main');
+    git(repo, 'fetch', '-q');
+    write(repo, 'c.txt', 'c\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'mine');
+
+    const g = (await get('/api/graph', { repo })).data;
+    assert.equal(g.mode, 'upstream');
+    assert.equal(g.upstream, 'origin/main');
+    assert.deepEqual(g.push.map((c) => c.subject), ['mine']);
+    assert.deepEqual(g.pull.map((c) => c.subject), ['theirs']);
+    assert.equal(g.root.subject, 'Initial commit');
+  });
+
   test('failed commands return the git error message', async () => {
     const repo = makeRepo();
     const r = await action(repo, 'switchBranch', { name: 'does-not-exist' });

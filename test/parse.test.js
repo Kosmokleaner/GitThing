@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import {
   comparePaths,
   groupStatus,
+  parseBranchCreation,
   parseBranches,
+  parseDefaultBranch,
   parseStashList,
   parseCommitInfo,
   parseLog,
@@ -187,4 +189,28 @@ test('parseStashList reads refs, branches, messages and untracked parts', () => 
     { oid: 'b2', ref: 'stash@{1}', index: 1, date: '2026-12-20T10:00:00+01:00', branch: 'main', message: 'abc1234 Fix the thing', wip: true, untracked: false },
   ]);
   assert.deepEqual(parseStashList(''), []);
+});
+
+test('parseBranchCreation reads the oldest reflog entry', () => {
+  const h1 = 'a'.repeat(40);
+  const h2 = 'b'.repeat(40);
+  const text = [
+    `${h2}\0refs/heads/feature/ä@{2026-12-21T10:00:00+01:00}\0commit: Add login`,
+    `${h1}\0refs/heads/feature/ä@{2026-12-20T09:00:00+01:00}\0branch: Created from main`,
+  ].join('\n') + '\n';
+  assert.deepEqual(parseBranchCreation(text), { hash: h1, from: 'main', date: '2026-12-20T09:00:00+01:00' });
+  // An expired reflog no longer starts with the creation.
+  assert.equal(parseBranchCreation(`${h2}\0refs/heads/x@{2026-12-21T10:00:00+01:00}\0commit: Add login\n`), null);
+  assert.equal(parseBranchCreation(''), null);
+});
+
+test('parseDefaultBranch prefers origin/HEAD, then origin/main|master, then local main|master', () => {
+  assert.deepEqual(parseDefaultBranch('refs/remotes/origin/HEAD\0refs/remotes/origin/trunk\nrefs/heads/main\0\n'), {
+    name: 'trunk',
+    ref: 'refs/remotes/origin/trunk',
+    display: 'origin/trunk',
+  });
+  assert.equal(parseDefaultBranch('refs/remotes/origin/master\0\nrefs/heads/main\0\n').display, 'origin/master');
+  assert.deepEqual(parseDefaultBranch('refs/heads/master\0\n'), { name: 'master', ref: 'refs/heads/master', display: 'master' });
+  assert.equal(parseDefaultBranch(''), null);
 });

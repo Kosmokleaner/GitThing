@@ -62,6 +62,9 @@
   --hunk-text: #4a4a4a;
   --ws-color: #8c8c8c;
   --ws-badge-bg: #e4e1da;
+  --graph-branch: #1d5bb8; /* commit graph: this branch, pushed */
+  --graph-local: #d0700a; /* not pushed yet / to push */
+  --graph-incoming: #2b8a3e; /* to pull */
   --ctrl-bg: #fff3b0;
   --ctrl-border: #b38f00;
 
@@ -131,6 +134,9 @@
   --hunk-text: #b7b7c2;
   --ws-color: #7a7a84;
   --ws-badge-bg: #34343b;
+  --graph-branch: #5c9cf2;
+  --graph-local: #f0a04b;
+  --graph-incoming: #5cc471;
   --ctrl-bg: #4a4020;
   --ctrl-border: #b0902a;
 
@@ -711,8 +717,6 @@ body.ws-eol .eol { display: inline-block; }
   padding: 0.25em 1.6em 0.25em 0.6em; border: 0; background: none; text-align: left; cursor: default; white-space: nowrap; color: inherit;
 }
 .menu-item:hover, .menu-item.active { background: var(--sel); color: var(--sel-text); }
-.menu-item.danger { color: var(--danger); }
-.menu-item.danger:hover, .menu-item.danger.active { background: var(--sel); color: var(--sel-text); }
 .menu-item[aria-disabled="true"] { color: var(--sh); text-shadow: 1px 1px 0 var(--hi); }
 .menu-item[aria-disabled="true"]:hover { background: none; color: var(--sh); }
 .menu-item .check-mark { width: 1.3em; flex: none; }
@@ -839,3 +843,49 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.3); }
 }
 .toast .close:active { box-shadow: var(--pressed); }
 .toast .link { border: 0; background: none; color: var(--link); cursor: pointer; padding: 0; text-decoration: underline; }
+
+/* ---------- commit graph (History tab) ---------- */
+.history-toolbar { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; }
+.history-toolbar .check { margin-left: auto; }
+.graph-summary { font-weight: bold; }
+.graph-legend, .graph-note { flex: none; padding: 0.15em 0.5em; font-size: 0.9em; color: var(--muted); }
+.graph-note { color: var(--text); }
+.legend-item { margin-right: 1em; white-space: nowrap; }
+.legend-dot {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box;
+  margin-right: 0.35em; vertical-align: -1px; background: var(--dot); border: 2px solid var(--dot);
+}
+.commit.graph-row { display: flex; padding-top: 0; padding-bottom: 0; padding-left: 0.25em; }
+.commit.graph-row .commit-text { flex: 1; min-width: 0; padding: 0.3em 0; }
+.commit.graph-row.info { cursor: default; }
+.commit.graph-row.info:hover { background: none; }
+.lanes { flex: none; display: flex; align-self: stretch; margin-right: 0.4em; }
+.lane { position: relative; width: 16px; --dot-y: 0.95em; --lane: var(--graph-branch); }
+.lane-push { --lane: var(--graph-local); }
+.lane-pull { --lane: var(--graph-incoming); }
+.lane.up::before, .lane.down::after { content: ""; position: absolute; left: 7px; width: 2px; background: var(--lane); }
+.lane.up::before { top: 0; height: var(--dot-y); }
+.lane.down::after { top: var(--dot-y); bottom: 0; }
+.lane.dashed::before, .lane.dashed::after { background: repeating-linear-gradient(var(--lane) 0 3px, transparent 3px 6px); }
+/* The second lane bends into the first at the bottom row. */
+.lane.elbow::before {
+  content: ""; position: absolute; left: -7px; width: 16px; top: 0; height: calc(var(--dot-y) + 1px);
+  border-right: 2px solid var(--lane); border-bottom: 2px solid var(--lane); border-bottom-right-radius: 9px; box-sizing: border-box;
+}
+.lane .dot, .legend-dot { --dot: var(--graph-branch); }
+.lane .dot {
+  position: absolute; left: 8px; top: var(--dot-y); width: 10px; height: 10px; transform: translate(-50%, -50%);
+  border-radius: 50%; box-sizing: border-box; background: var(--dot); border: 2px solid var(--dot); z-index: 1;
+}
+.dot-local, .dot-push { --dot: var(--graph-local) !important; }
+.dot-pull { --dot: var(--graph-incoming) !important; }
+.dot.dot-root, .legend-dot.dot-root { background: var(--field); border-color: var(--muted); }
+/* Commits that are on the remote (pushed, to pull) are squares, the others
+   circles, so the graph reads without telling the colors apart. */
+.dot.dot-pushed, .dot.dot-pull { width: 9px; height: 9px; border-radius: 1px; }
+.legend-dot.dot-pushed, .legend-dot.dot-pull { border-radius: 1px; }
+.graph-tag {
+  display: inline-block; font-size: 0.85em; padding: 0 0.35em; margin-right: 0.4em; vertical-align: 1px;
+  color: var(--muted); border: 1px dashed var(--muted); white-space: nowrap;
+}
+.commit.root .subject, .commit.root .meta { opacity: 0.85; }

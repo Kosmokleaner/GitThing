@@ -175,7 +175,8 @@ export function closeMenu() {
 
 /**
  * Show a menu at a position.
- * Items: { label, run, tip, disabled, danger, checked, toggle, radio, hint, submenu } | '-' | { header }.
+ * Items: { label, run, tip, disabled, checked, toggle, radio, hint, submenu } | '-' | { header }.
+ * No item is drawn in red, like in Windows 2000: actions that can't be undone ask first instead.
  * `toggle`: an on/off setting, drawn as a checkbox (checked or empty), not a command.
  * `radio`: one choice of several, drawn with a dot when `checked`.
  * `submenu`: items of a menu that opens to the side (on hover, click or →), or a function
@@ -300,7 +301,7 @@ export function showMenu({ x, y, items, filter = false, filterPlaceholder = 'Fil
         'button',
         {
           type: 'button',
-          class: 'menu-item' + (item.danger ? ' danger' : ''),
+          class: 'menu-item',
           role: item.toggle ? 'menuitemcheckbox' : item.radio ? 'menuitemradio' : 'menuitem',
           'aria-checked': item.toggle || item.radio ? String(!!item.checked) : null,
           'aria-disabled': item.disabled ? 'true' : null,

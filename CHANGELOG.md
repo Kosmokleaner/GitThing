@@ -25,8 +25,11 @@ All notable changes to GitThing are listed here. The format follows
     gone; pick light or dark directly.
 - An empty file section (e.g. no staged changes) shows only its header,
   without a "No files" box.
-- "Discard all…" in the menus is no longer drawn in red; it still asks
-  before discarding anything.
+- The diff header no longer has Discard…, Stage, Unstage and Mark resolved
+  buttons: the file's row has the same buttons, and its right-click menu.
+- No menu item is drawn in red anymore (Windows 2000 never did): Discard,
+  Discard all and the branches in Branch › Delete look like every other
+  item. They still ask before doing anything that can't be undone.
 - The README shows the logo at 64 px, pixel for pixel.
 - File-row and section buttons (discard, stage, unstage, mark resolved) use
   the same small icons and size everywhere, and rows no longer shift when
@@ -60,7 +63,25 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Added
 
-- Stash, off by default: turn it on in Settings ("Show the Stash tab").
+- A simple commit graph in the History tab, to see how the current branch
+  differs rather than the whole history.
+  - On a feature branch: one lane with the branch's own commits (first
+    parent only, so a merge is one row), down to the commit the branch was
+    made at, and nothing below it. git's reflog remembers that commit
+    ("branch: Created from …"); without it (expired, or rebased away) the
+    graph starts where the branch splits from the default branch. Pushed
+    commits are blue squares, the others orange circles: commits on the
+    remote are always squares, so shape alone tells them apart. The legend
+    is below the list.
+  - "Since" above the graph picks the start: automatic, where the branch
+    was made, where it splits from the default branch, a commit hash, or
+    the whole history. Right-click a commit › Start the graph here does the
+    same. The choice is remembered per repository and branch.
+  - On the default branch: the commits to push (orange circles) and to pull
+    (green squares) as two lanes that meet where they split. With nothing to push or pull,
+    and with "All branches", the plain list as before.
+- Stash: a Stash tab and Stash… menu items, on by default (Settings ›
+  "Show the Stash tab" turns them off).
   - In the Changes tab, right-click files › Stash… sets just those files
     aside (all their changes, staged and unstaged; untracked files too).
     Stash all… in the section's right-click menu and in Changes › Stash all…

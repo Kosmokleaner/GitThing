@@ -25,6 +25,28 @@ export const QUERIES = {
     return args;
   },
   lastMessage: () => ['log', '-1', '--format=%B'],
+
+  // Commit graph (History tab): a branch's own commits down to where it began.
+  /** The refs that can name the default branch; origin/HEAD is a symbolic ref. */
+  defaultBranchRefs: () => [
+    'for-each-ref',
+    '--format=%(refname)%00%(symref)',
+    'refs/remotes/origin/HEAD',
+    'refs/remotes/origin/main',
+    'refs/remotes/origin/master',
+    'refs/heads/main',
+    'refs/heads/master',
+  ],
+  /** The branch's reflog, newest first; the oldest entry says where it was created. */
+  branchReflog: (branch) => ['log', '-g', '--date=iso-strict', '--format=%H%x00%gd%x00%gs', `refs/heads/${branch}`, '--'],
+  isAncestor: (a, b) => ['merge-base', '--is-ancestor', a, b],
+  mergeBase: (a, b) => ['merge-base', a, b],
+  resolveCommit: (rev) => ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`],
+  /** First-parent commits of `tip` that `stop` doesn't have (all of them without `stop`). */
+  laneLog: (tip, stop, limit) => ['log', '-z', '--first-parent', `--format=${LOG_FORMAT}`, `--max-count=${limit}`, tip, ...(stop ? [`^${stop}`] : []), '--'],
+  /** Commits of `tip` (since `stop`) that no remote-tracking branch has: not pushed anywhere. */
+  notPushed: (tip, stop, limit) => ['rev-list', '--first-parent', `--max-count=${limit}`, tip, '--not', ...(stop ? [stop] : []), '--remotes'],
+  oneCommit: (hash) => ['log', '-1', '-z', `--format=${LOG_FORMAT}`, hash, '--'],
   stashList: () => ['stash', 'list', `--format=${STASH_FORMAT}`],
   /** Reads object ids from stdin; prints "blob <size>" (or "<id> missing") per line, in order. */
   objectSizes: () => ['cat-file', '--batch-check=%(objecttype) %(objectsize)'],

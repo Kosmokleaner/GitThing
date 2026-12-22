@@ -9,8 +9,10 @@ import { QUERIES } from '../shared/queries.js';
 import {
   comparePaths,
   groupStatus,
+  parseBranchCreation,
   parseBranches,
   parseCommitInfo,
+  parseDefaultBranch,
   parseLog,
   parseRemotes,
   parseStashList,
@@ -170,6 +172,99 @@ export function createRepoService({ runGit, openPath }) {
     }
     const commits = parseLog(r.stdout);
     return { commits, hasMore: commits.length === n };
+  }
+
+  /**
+   * The History tab's graph. On a feature branch: its own (first-parent)
+   * commits down to where it began, which is where it was created (from its
+   * reflog), or a commit the user chose, or where it splits from the default
+   * branch. On the default branch: the commits to push and to pull, down to
+   * where they split. Everything else shows the plain list (mode "plain").
+   */
+  async function getGraph(p, { root: chosen, all } = {}) {
+    const { root } = await repoRoot(p);
+    const LIMIT = 300;
+    const ctx = await getContext(root);
+    const base = { branch: ctx.branch, upstream: ctx.upstream || null };
+    if (ctx.unborn || ctx.detached || !ctx.branch) return { mode: 'plain', ...base };
+    const read = (args, allowExit = [0]) => runGit(args, { cwd: root, allowExit });
+    const lane = async (tip, stop) => {
+      const commits = parseLog((await git(root, QUERIES.laneLog(tip, stop, LIMIT + 1))).stdout);
+      return { commits: commits.slice(0, LIMIT), truncated: commits.length > LIMIT };
+    };
+    const commitAt = async (hash) => parseLog((await git(root, QUERIES.oneCommit(hash))).stdout)[0] || null;
+    const def = parseDefaultBranch((await git(root, QUERIES.defaultBranchRefs())).stdout);
+
+    if (def && ctx.branch === def.name) {
+      // The default branch: what's to push and to pull.
+      if (!ctx.upstream) return { mode: 'plain', ...base, defaultBranch: def.display };
+      const mb = await read(QUERIES.mergeBase('HEAD', ctx.upstream), [0, 1]);
+      if (!mb.ok || !mb.stdout.trim()) return { mode: 'plain', ...base, defaultBranch: def.display };
+      const split = mb.stdout.trim();
+      const [push, pull] = await Promise.all([lane('HEAD', split), lane(ctx.upstream, split)]);
+      if (!push.commits.length && !pull.commits.length) return { mode: 'plain', ...base, defaultBranch: def.display };
+      return { mode: 'upstream', ...base, defaultBranch: def.display, root: await commitAt(split), push: push.commits, pull: pull.commits, truncated: push.truncated || pull.truncated };
+    }
+
+    // A feature branch: find where it began.
+    const reflog = await read(QUERIES.branchReflog(ctx.branch), [0, 128]);
+    const created = reflog.ok ? parseBranchCreation(reflog.stdout) : null;
+    if (created) {
+      const anc = await read(QUERIES.isAncestor(created.hash, 'HEAD'), [0, 1, 128]);
+      created.inHistory = anc.code === 0;
+    }
+    let mergeBase = null;
+    if (def) {
+      const mb = await read(QUERIES.mergeBase('HEAD', def.ref), [0, 1]);
+      if (mb.ok && mb.stdout.trim()) mergeBase = { hash: mb.stdout.trim(), base: def.display };
+    }
+    const info = { ...base, defaultBranch: def ? def.display : null, created, mergeBase };
+
+    let start = null;
+    let source = null;
+    let note = null;
+    if (all) {
+      source = 'all';
+    } else if (chosen) {
+      if (typeof chosen !== 'string' || !/^[0-9a-fA-F]{4,64}$/.test(chosen)) throw new UserError('Invalid commit.');
+      const r = await read(QUERIES.resolveCommit(chosen), [0, 1, 128]);
+      const hash = r.ok ? r.stdout.trim() : '';
+      if (!hash) note = 'The commit chosen as the start no longer exists, so the graph starts automatically.';
+      else if ((await read(QUERIES.isAncestor(hash, 'HEAD'), [0, 1])).code !== 0) note = `${hash.slice(0, 7)}, chosen as the start, isn't in this branch's history, so the graph starts automatically.`;
+      else {
+        start = hash;
+        source = 'chosen';
+      }
+    }
+    if (!start && source !== 'all') {
+      if (created && created.inHistory) {
+        start = created.hash;
+        source = 'created';
+      } else if (mergeBase) {
+        start = mergeBase.hash;
+        source = 'mergeBase';
+        if (created && !note) note = `The commit this branch was made at is no longer in its history (rebased?), so the graph starts where it splits from ${mergeBase.base}.`;
+      } else {
+        source = 'all';
+      }
+    }
+    if (source === 'all') return { mode: 'plain', ...info, source, note };
+
+    const [own, unpushed, rootCommit] = await Promise.all([
+      lane('HEAD', start),
+      git(root, QUERIES.notPushed('HEAD', start, LIMIT + 1)),
+      commitAt(start),
+    ]);
+    return {
+      mode: 'branch',
+      ...info,
+      source,
+      note,
+      root: rootCommit,
+      commits: own.commits,
+      truncated: own.truncated,
+      unpushed: unpushed.stdout.split('\n').map((s) => s.trim()).filter(Boolean),
+    };
   }
 
   async function getCommit(p, hash, { context } = {}) {
@@ -426,6 +521,7 @@ export function createRepoService({ runGit, openPath }) {
     getBranches,
     getLog,
     getCommit,
+    getGraph,
     getStashes,
     getStash,
     getDiff,

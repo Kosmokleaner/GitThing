@@ -29,7 +29,7 @@ export const DEFAULTS = {
   showEol: false,
   wrapLines: false,
   inlineChanges: true,
-  stashTab: false, // the Stash tab is opt-in
+  stashTab: true, // the Stash tab (and the Stash… menu items); can be turned off
   contextLines: 3,
   ignoreWhitespace: false,
   sidebarWidth: 340,

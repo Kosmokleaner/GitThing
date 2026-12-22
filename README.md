@@ -41,7 +41,15 @@ behind every action.
   they run.
 - History: a commit list (current branch or all branches) with branch and tag
   labels, and the full commit details and diff.
-- Stash (optional, turn it on in Settings): right-click files in the
+- Commit graph, kept simple: on a feature branch, History shows only the
+  branch's own commits, down to the commit it was made at (from git's
+  reflog, or where it splits from the default branch). Commits already on
+  the remote are squares, the others circles, so the graph reads without
+  telling the colors apart; a legend sits below it. The "Since" button, or
+  right-click a commit › Start the graph here, picks another start; it's
+  remembered per branch. On the default branch, History shows the commits
+  to push and to pull as two lanes down to where they split.
+- Stash (can be turned off in Settings): right-click files in the
   Changes tab › Stash… sets just those files aside, untracked ones
   included; Stash all… (section right-click menu, or Changes › Stash all…)
   sets everything aside. The Stash tab lists the stashes with their diffs
@@ -55,7 +63,7 @@ behind every action.
 - Settings: UI and code font size, code font, tab size, show tabs (→),
   spaces (·) and line endings (CR / LF), line wrapping, diff context lines,
   ignoring whitespace changes, highlighting changed words, the Stash tab
-  (off by default), and the theme:
+  (on by default), and the theme:
   Win2k Light (default), Win2k Dark, Modern Light or Modern Dark.
 - ASCII and Unicode everywhere: file names, branch names, commit messages and
   file content. Control characters, invisible characters (such as zero-width

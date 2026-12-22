@@ -70,6 +70,7 @@ export const api = {
   log: (repo, opts = {}) => request('GET', '/api/log', { query: { repo, ...opts } }),
   commit: (repo, hash, opts = {}) => request('GET', '/api/commit', { query: { repo, hash, ...opts } }),
   stashes: (repo) => request('GET', '/api/stashes', { query: { repo } }),
+  graph: (repo, opts = {}) => request('GET', '/api/graph', { query: { repo, ...opts } }),
   stash: (repo, oid, opts = {}) => request('GET', '/api/stash', { query: { repo, oid, ...opts } }),
   diff: (repo, opts) => request('GET', '/api/diff', { query: { repo, ...opts } }),
   lastMessage: (repo) => request('GET', '/api/last-message', { query: { repo } }),

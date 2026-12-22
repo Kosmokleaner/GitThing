@@ -238,6 +238,51 @@ export function parseLog(text) {
   return commits;
 }
 
+/**
+ * Where a branch was created, from `git log -g --date=iso-strict
+ * --format=%H%x00%gd%x00%gs refs/heads/<branch>` (newest entry first).
+ * git writes "branch: Created from <start>" when it creates a branch; the
+ * entry is gone once the reflog expires (90 days by default).
+ * @returns {{ hash: string, from: string, date: string|null } | null}
+ */
+export function parseBranchCreation(text) {
+  const lines = text.split('\n').filter((l) => l.trim());
+  if (!lines.length) return null;
+  const [hash, selector = '', subject = ''] = lines[lines.length - 1].replace(/\r$/, '').split('\0');
+  const m = /^branch: Created from (.*)$/.exec(subject);
+  if (!m || !/^[0-9a-f]{40,64}$/i.test(hash)) return null;
+  const date = (/@\{(.+)\}$/.exec(selector) || [])[1] || null;
+  return { hash, from: m[1], date };
+}
+
+/**
+ * The default branch from `git for-each-ref --format=%(refname)%00%(symref)`
+ * over origin/HEAD, origin/main|master and main|master.
+ * @returns {{ name: string, ref: string, display: string } | null}  ref is what
+ *   to compare with: the remote-tracking branch when there is one.
+ */
+export function parseDefaultBranch(text) {
+  const refs = new Map();
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    const [ref, symref = ''] = line.replace(/\r$/, '').split('\0');
+    refs.set(ref, symref);
+  }
+  const head = refs.get('refs/remotes/origin/HEAD');
+  const remote = (head && head.startsWith('refs/remotes/origin/') ? head : null) ||
+    ['refs/remotes/origin/main', 'refs/remotes/origin/master'].find((r) => refs.has(r));
+  if (remote) {
+    const name = remote.slice('refs/remotes/origin/'.length);
+    return { name, ref: remote, display: `origin/${name}` };
+  }
+  const local = ['refs/heads/main', 'refs/heads/master'].find((r) => refs.has(r));
+  if (local) {
+    const name = local.slice('refs/heads/'.length);
+    return { name, ref: local, display: name };
+  }
+  return null;
+}
+
 /** Fields for `git show -s --format=COMMIT_FORMAT` matching parseCommitInfo(). */
 export const COMMIT_FORMAT = ['%H', '%P', '%an', '%ae', '%aI', '%cn', '%ce', '%cI', '%D', '%B'].join('%x00');
 
