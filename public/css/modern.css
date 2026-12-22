@@ -297,8 +297,10 @@ code, pre, .mono { font-family: var(--code-font); }
 .commit:hover { background: var(--bg-hover); }
 .commit.current { background: var(--bg-selected-strong); }
 .commit .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.commit .meta { color: var(--muted); font-size: 0.88em; margin-top: 0.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The second line (author, date) is quieter than the subject, and indented under it. */
+.commit .meta { color: var(--muted); font-size: 0.88em; margin-top: 0.15em; padding-left: 1em; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .commit .hash { font-family: var(--code-font); }
+body:not(.show-hashes) .commit .hash-part { display: none; }
 .ref-chip {
   display: inline-block; font-size: 0.8em; padding: 0 0.45em; margin-right: 0.3em; border-radius: 1em;
   border: 1px solid var(--accent); color: var(--accent); vertical-align: 1px; white-space: nowrap;
@@ -316,7 +318,6 @@ code, pre, .mono { font-family: var(--code-font); }
 .content-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .content-title .mode { color: var(--muted); margin-left: 0.5em; font-size: 0.92em; }
 .content-tools { display: flex; align-items: center; gap: 0.3em; }
-.content-actions { display: flex; gap: 0.3em; margin-right: 0.4em; }
 .content-body { flex: 1; overflow: auto; min-height: 0; position: relative; }
 .empty { padding: 2em; text-align: center; }
 
@@ -374,16 +375,18 @@ body.wrap .dl > .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dl.marker { background: var(--ctrl-bg); }
 .diff-more { padding: 1em; text-align: center; font-family: var(--ui-font); }
 
+/* A note above a diff, e.g. "only whitespace changed". */
+.diff-note { margin: 0.5em; padding: 0.4em 0.7em; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel); color: var(--text); }
 /* ---------- whitespace & special characters ---------- */
 .ws-tab, .ws-space, .ws-nbsp { position: relative; }
-body.ws-tabs .ws-tab::before {
+body.ws-tabs .ws-tab::before, .ws-all .ws-tab::before {
   content: "→"; position: absolute; left: 0; top: 0; color: var(--ws-color); pointer-events: none;
 }
-body.ws-spaces .ws-space::before {
+body.ws-spaces .ws-space::before, .ws-all .ws-space::before {
   content: "·"; position: absolute; left: 0; right: 0; text-align: center; color: var(--ws-color); pointer-events: none;
 }
 .ws-nbsp { background: var(--ctrl-bg); }
-body.ws-spaces .ws-nbsp::before {
+body.ws-spaces .ws-nbsp::before, .ws-all .ws-nbsp::before {
   content: "°"; position: absolute; left: 0; right: 0; text-align: center; color: var(--ws-color); pointer-events: none;
 }
 .eol {
@@ -391,7 +394,7 @@ body.ws-spaces .ws-nbsp::before {
   font-size: 0.72em; line-height: 1.3; vertical-align: 0.1em;
   background: var(--ws-badge-bg); color: var(--ws-color); user-select: none; font-family: var(--ui-font);
 }
-body.ws-eol .eol { display: inline-block; }
+body.ws-eol .eol, .ws-all .eol { display: inline-block; }
 .eol.eol-cr + .eol.eol-lf { margin-left: 1px; }
 .noeol {
   display: inline-block; margin-left: 0.4em; padding: 0 0.3em; border-radius: 3px;
@@ -595,6 +598,8 @@ body > .titlebar, .window > .titlebar, .menubar, .tb-sep, .branch-area .field-la
 }
 .statusbar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .statusbar .sb-main { flex: 1; }
+/* The top bar already shows the branch and its ↑/↓ counts next to the branch button. */
+.statusbar .sb-branch { display: none; }
 .statusbar .sb-main.error { color: var(--danger); }
 
 /* ---------- commit graph (History tab) ---------- */
@@ -642,4 +647,5 @@ body > .titlebar, .window > .titlebar, .menubar, .tb-sep, .branch-area .field-la
   display: inline-block; font-size: 0.85em; padding: 0 0.35em; margin-right: 0.4em; vertical-align: 1px;
   color: var(--muted); border: 1px dashed var(--muted); white-space: nowrap;
 }
-.commit.root .subject, .commit.root .meta { opacity: 0.85; }
+.commit.root .subject { opacity: 0.85; }
+.commit.root .meta { opacity: 0.6; } /* 0.7 × 0.85, like the subject's fade */

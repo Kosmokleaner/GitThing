@@ -53,8 +53,8 @@ behind every action.
   Changes tab › Stash… sets just those files aside, untracked ones
   included; Stash all… (section right-click menu, or Changes › Stash all…)
   sets everything aside. The Stash tab lists the stashes with their diffs
-  and applies, pops or drops them. Staged deletions and renames can only be
-  stashed with Stash all….
+  and applies, pops or drops them (right-click a stash). Staged deletions
+  and renames can only be stashed with Stash all….
 - Command log panel: every git command with its time, duration, exit code,
   stdout and stderr.
 - Diffs highlight the changed words within a changed line and show the
@@ -62,8 +62,8 @@ behind every action.
   files show their size before and after.
 - Settings: UI and code font size, code font, tab size, show tabs (→),
   spaces (·) and line endings (CR / LF), line wrapping, diff context lines,
-  ignoring whitespace changes, highlighting changed words, the Stash tab
-  (on by default), and the theme:
+  ignoring whitespace changes, highlighting changed words, commit hashes in
+  History (off by default), the Stash tab (on by default), and the theme:
   Win2k Light (default), Win2k Dark, Modern Light or Modern Dark.
 - ASCII and Unicode everywhere: file names, branch names, commit messages and
   file content. Control characters, invisible characters (such as zero-width

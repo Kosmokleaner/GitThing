@@ -334,12 +334,6 @@ function renderStatusBar() {
     else if (!b.detached && !b.unborn) sync = '  (not published)';
     sbBranch.textContent = branch + sync;
   }
-  const sbChanges = $('sb-changes');
-  sbChanges.hidden = !d;
-  if (d) {
-    const n = new Set([...d.files.staged, ...d.files.unstaged, ...d.files.conflicts].map((f) => f.path)).size;
-    sbChanges.textContent = n === 0 ? 'No changes' : n === 1 ? '1 change' : `${n} changes`;
-  }
   const sbGit = $('sb-git');
   const version = state.info && state.info.gitVersion;
   sbGit.hidden = !version;
@@ -948,7 +942,7 @@ async function showFile(section, f, { keepScroll = false } = {}) {
   const token = ++state.viewToken;
   const mode = diffMode(section, f);
   try {
-    const res = await api.diff(state.repo, {
+    let res = await api.diff(state.repo, {
       path: f.path,
       origPath: mode === 'staged' && f.origPath ? f.origPath : undefined,
       mode,
@@ -956,6 +950,20 @@ async function showFile(section, f, { keepScroll = false } = {}) {
       ignoreWhitespace: settings.ignoreWhitespace,
     });
     if (token !== state.viewToken) return;
+    // With "Ignore whitespace changes" on, git prints nothing for a file whose
+    // only changes are whitespace. Show that file's diff with whitespace, so you
+    // can see what the old and the new whitespace look like.
+    if (!res.files.length && settings.ignoreWhitespace && mode !== 'conflict') {
+      const full = await api.diff(state.repo, {
+        path: f.path,
+        origPath: mode === 'staged' && f.origPath ? f.origPath : undefined,
+        mode,
+        context: settings.contextLines,
+        ignoreWhitespace: false,
+      });
+      if (token !== state.viewToken) return;
+      if (full.files.length) res = { ...full, whitespaceOnly: true };
+    }
     state.viewResult = res;
     renderContent();
     if (scroll) {
@@ -992,21 +1000,14 @@ async function showCommit(hash) {
   }
 }
 
+// The header only names what is shown: actions on it are in the right-click
+// menus (and the file rows' buttons), so nothing here repeats them.
 function renderContentHead() {
   const title = $('content-title');
-  const actions = $('content-actions');
   title.textContent = '';
-  actions.textContent = '';
   const v = state.view;
   const r = state.viewResult;
   if (!v) return;
-
-  const btn = (label, tip, run, cls = 'tb-btn small') => {
-    const b = h('button', { type: 'button', class: cls }, label);
-    b.addEventListener('click', run);
-    setTip(b, tip);
-    actions.append(b);
-  };
 
   if (v.kind === 'file') {
     const f = v.file;
@@ -1020,20 +1021,13 @@ function renderContentHead() {
       }
       title.append(' ', h('span', { class: 'stat-add' }, `+${add}`), ' ', h('span', { class: 'stat-del' }, `−${del}`));
     }
-    // No Stage / Discard buttons here: the file's row has them, and its right-click menu.
   } else if (v.kind === 'commit') {
     title.append(h('strong', {}, `Commit ${v.hash.slice(0, 10)}`));
     if (r && r.commit) title.append(h('span', { class: 'mode' }, r.commit.message.split('\n')[0]));
-    btn('Copy hash', noGitTip('Copies the full commit hash.'), async () => (await copyText(v.hash)) && toast('Copied hash.'));
   } else if (v.kind === 'stash') {
     const s = currentStash();
     title.append(h('strong', {}, v.ref));
     if (s) title.append(h('span', { class: 'mode' }, stashTitle(s)));
-    if (s) {
-      for (const [name, label] of [['stashApply', 'Apply'], ['stashPop', 'Pop'], ['stashDrop', 'Drop…']]) {
-        btn(label, actionTip(name, { ref: s.ref }, { desc: STASH_DESC[name] }), () => runStash(name, s));
-      }
-    }
   }
 }
 
@@ -1072,10 +1066,25 @@ function renderContent() {
 
   if (v.kind === 'file') {
     if (!r.files.length) {
-      body.append(h('div', { class: 'empty muted' }, 'No changes to show (only whitespace changed?).'));
+      body.append(h('div', { class: 'empty muted' }, 'No changes to show.'));
       return;
     }
-    const { html } = renderDiffHtml(r.files, { ...opts, showFileHeaders: r.files.length > 1 });
+    if (r.whitespaceOnly) {
+      // Only this diff shows the whitespace marks; the View setting is unchanged.
+      body.append(
+        h(
+          'div',
+          { class: 'diff-note' },
+          'Only whitespace changed. "Ignore whitespace changes" is on in Settings, so it is shown here with the whitespace marked: · space, → tab, CR and LF line ends.',
+        ),
+      );
+    }
+    const { html } = renderDiffHtml(r.files, {
+      ...opts,
+      showSpaces: opts.showSpaces || r.whitespaceOnly,
+      showFileHeaders: r.files.length > 1,
+      allWhitespace: r.whitespaceOnly,
+    });
     body.insertAdjacentHTML('beforeend', html);
   } else if (v.kind === 'commit') {
     body.append(commitInfoEl(r.commit, r.files));
@@ -1445,8 +1454,9 @@ function commitItem(c) {
     h(
       'div',
       { class: 'meta' },
-      h('span', { class: 'hash' }, c.short),
-      ` · ${c.author} · `,
+      // Shown only with Settings › "Show commit hashes in History".
+      h('span', { class: 'hash-part' }, h('span', { class: 'hash' }, c.short), ' · '),
+      `${c.author} · `,
       h('span', { title: new Date(c.date).toLocaleString() }, relativeTime(c.date)),
     ),
   );
@@ -2163,14 +2173,7 @@ function changesMenu() {
   if (settings.stashTab) items.push(stashAllItem());
   items.push('-');
   items.push({ label: 'Commit', disabled: !canCommit(), tip: commitTip, run: doCommit });
-  items.push({
-    label: 'Amend last commit',
-    toggle: true,
-    checked: $('amend-check').checked,
-    disabled: $('amend-check').disabled,
-    tip: AMEND_TIP,
-    run: () => $('amend-check').click(),
-  });
+  // No "Amend last commit" here: the commit form's checkbox is always on screen.
   return { items, minWidth: 240 };
 }
 

@@ -83,11 +83,12 @@ export function inlineChanges(lines) {
  *   `inline`: highlight the changed words within changed lines.
  * @returns {{ html: string, truncated: boolean }}
  */
-export function renderDiffHtml(files, { showSpaces = false, unlimited = false, showFileHeaders = true, inline = true } = {}) {
+export function renderDiffHtml(files, { showSpaces = false, unlimited = false, showFileHeaders = true, inline = true, allWhitespace = false } = {}) {
   const lnWidth = Math.max(3, String(maxLineNo(files)).length) + 1;
   let budget = unlimited ? Infinity : LINE_BUDGET;
   let truncated = false;
-  const parts = [`<div class="diff" style="--ln-w:${lnWidth}ch">`];
+  // allWhitespace: mark spaces, tabs and line ends in this diff whatever the View settings say.
+  const parts = [`<div class="diff${allWhitespace ? ' ws-all' : ''}" style="--ln-w:${lnWidth}ch">`];
 
   files.forEach((f, idx) => {
     parts.push(`<div class="dfile" id="dfile-${idx}">`);

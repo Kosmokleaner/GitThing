@@ -29,6 +29,7 @@ export const DEFAULTS = {
   showEol: false,
   wrapLines: false,
   inlineChanges: true,
+  showHashes: false, // commit hashes in the History list (the commit's details always show it)
   stashTab: true, // the Stash tab (and the Stash… menu items); can be turned off
   contextLines: 3,
   ignoreWhitespace: false,
@@ -117,6 +118,7 @@ export function applySettings(s) {
   b.toggle('ws-spaces', s.showSpaces);
   b.toggle('ws-eol', s.showEol);
   b.toggle('wrap', s.wrapLines);
+  b.toggle('show-hashes', s.showHashes);
 }
 
 /** Quote font family names that need it; drop characters that could break CSS. */
@@ -236,6 +238,7 @@ export function settingsDialog(current) {
         ),
         h('div', { class: 'row' }, check('wrapLines', 'Wrap long lines'), check('ignoreWhitespace', 'Ignore whitespace changes in diffs (git diff -w)')),
         h('div', { class: 'row' }, check('inlineChanges', 'Highlight the changed words in changed lines')),
+        h('div', { class: 'row' }, check('showHashes', 'Show commit hashes in History')),
         h('div', { class: 'row' }, check('stashTab', 'Show the Stash tab')),
         h('div', { class: 'muted' }, 'Preview'),
       );

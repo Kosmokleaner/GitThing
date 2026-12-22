@@ -16,7 +16,7 @@ All notable changes to GitThing are listed here. The format follows
     status bar and a welcome window on a blue desktop.
   - Win2k has a menu bar instead of a toolbar: Repository, Branch, Changes,
     Remote and View. It has every toolbar command plus stage all, unstage
-    all, discard all, commit, amend and the view options, with the same
+    all, discard all, commit and the view options, with the same
     tooltips. `Alt` + the underlined letter opens a menu, and the arrow keys
     move between and within menus. The window's title bar above it shows
     the repository and branch.
@@ -25,8 +25,24 @@ All notable changes to GitThing are listed here. The format follows
     gone; pick light or dark directly.
 - An empty file section (e.g. no staged changes) shows only its header,
   without a "No files" box.
-- The diff header no longer has Discard…, Stage, Unstage and Mark resolved
-  buttons: the file's row has the same buttons, and its right-click menu.
+- The status bar no longer repeats what is shown elsewhere: the number of
+  changes is on the Changes tab, and in the Modern theme the branch and its
+  ↑/↓ counts are in the top bar, next to the branch button. (Win2k keeps
+  the branch and counts in the status bar, its only place for the counts.)
+- In History, a commit's second line (author, date) is fainter and indented
+  under its subject, so the subjects stand out.
+- History's commit list no longer shows the short commit hash by default;
+  Settings › "Show commit hashes in History" brings it back. A commit's
+  details still show its hash, and right-click › Copy hash still copies it.
+- The diff header has no buttons anymore; each one repeated something that
+  is also elsewhere. Discard…, Stage, Unstage and Mark resolved are on the
+  file's row and in its right-click menu, Copy hash is in a commit's
+  right-click menu, and Apply, Pop and Drop… are in a stash's.
+- With "Ignore whitespace changes" on, a file whose only changes are
+  whitespace no longer shows "No changes to show (only whitespace
+  changed?)": its diff is shown with whitespace, with spaces, tabs and CR/LF
+  line ends marked in that diff only, so you can see the old and the new
+  whitespace.
 - No menu item is drawn in red anymore (Windows 2000 never did): Discard,
   Discard all and the branches in Branch › Delete look like every other
   item. They still ask before doing anything that can't be undone.
@@ -50,8 +66,9 @@ All notable changes to GitThing are listed here. The format follows
   (`public/img/favicon.svg`). Browsers without SVG tab icons keep the round
   logo.
 - Menu items that turn something on or off (View › Command log, View › Show
-  whitespace, Changes › Amend last commit) show a checkbox, empty or checked,
-  so they read as settings rather than commands.
+  whitespace) show a checkbox, empty or checked, so they read as settings
+  rather than commands. A menu has no checkbox for something that already
+  has one on screen, so "Amend last commit" is only in the commit form.
 - The ¶, A− and A+ buttons above the diff are gone. Settings has the same
   options, and so does the View menu in the Win2k theme.
 - File lists and the files of a commit list folders before files at every
@@ -119,8 +136,8 @@ All notable changes to GitThing are listed here. The format follows
 - Menus can have submenus. Repository › Recent lists the recent
   repositories (the open one with a check mark), and Branch › Delete lists
   the branches that can be deleted.
-- A status bar along the bottom: Ready/Working…, branch with ↑/↓ counts,
-  number of changed files, and the git version.
+- A status bar along the bottom: Ready/Working…, the branch with its ↑/↓
+  counts (Win2k only), and the git version.
 - Names and plain-language descriptions for every icon-only control: Refresh,
   Settings, the row and section buttons, the ↑/↓
   counts, the branch button, the log panel's ✕ and the toast ✕. Fetch, Pull
