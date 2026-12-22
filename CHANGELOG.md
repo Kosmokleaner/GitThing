@@ -145,6 +145,14 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Fixed
 
+- With newer git (seen with 2.53 and 2.56, not 2.33), "Stash all…" saved
+  untracked files in the stash but also left them in the folder, so popping
+  the stash later clashed with them. GitThing runs every git command with
+  GIT_LITERAL_PATHSPECS=1 so that a name like `a[1].txt` is not a pattern,
+  and newer git's stash breaks on that. Stash commands now run without it,
+  and "Stash…" on selected files writes such names as `:(literal)a[1].txt`.
+  This also fixes the CI runs, which use a newer git and failed on it.
+
 - When the running server is older than the page (GitThing was updated but
   not restarted), the page says to restart GitThing. This now also covers
   actions the server doesn't know yet (e.g. stash) and servers too old to

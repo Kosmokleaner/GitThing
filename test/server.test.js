@@ -338,7 +338,7 @@ describe('repository workflow', () => {
     let r = await action(repo, 'stashPush', { message: 'half done', includeUntracked: true });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     let s = await state(repo);
-    assert.equal(s.files.unstaged.length, 0, 'the working tree is clean after stashing');
+    assert.deepEqual(s.files.unstaged, [], 'the working tree is clean after stashing');
 
     write(repo, 'a.txt', 'three\n');
     assert.equal((await action(repo, 'stashPush', {})).status, 200);
@@ -396,6 +396,21 @@ describe('repository workflow', () => {
     const list = (await get('/api/stashes', { repo })).data.stashes;
     assert.deepEqual(list.map((x) => x.message), ['two files'], 'no half-made stash');
     assert.equal(fs.existsSync(path.join(repo, 'other.txt')), true);
+  });
+
+  test('stash: a file name with pattern characters means just that file', async () => {
+    const repo = makeRepo({ files: { 'a[1].txt': 'x\n', 'a1.txt': 'y\n' } });
+    write(repo, 'a[1].txt', 'x2\n');
+    write(repo, 'a1.txt', 'y2\n');
+    write(repo, 'n[2].txt', 'new\n');
+    write(repo, 'n2.txt', 'new\n');
+    const r = await action(repo, 'stashPush', { paths: ['a[1].txt', 'n[2].txt'], includeUntracked: true });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.ok(r.data.results[0].args.includes(':(literal)a[1].txt'), JSON.stringify(r.data.results[0].args));
+    assert.equal(fs.readFileSync(path.join(repo, 'a[1].txt'), 'utf8'), 'x\n', 'a[1].txt is stashed');
+    assert.equal(fs.readFileSync(path.join(repo, 'a1.txt'), 'utf8'), 'y2\n', 'a1.txt is not, though "a[1].txt" as a pattern matches it');
+    assert.equal(fs.existsSync(path.join(repo, 'n[2].txt')), false, 'the untracked n[2].txt is stashed');
+    assert.equal(fs.existsSync(path.join(repo, 'n2.txt')), true, 'n2.txt stays');
   });
 
   test('graph: a feature branch shows its own commits down to where it was made', async () => {

@@ -40,12 +40,18 @@ export class CommandLog extends EventEmitter {
  * so the displayed commands stay identical to what you would type yourself.
  *  - GIT_TERMINAL_PROMPT=0: fail instead of hanging on a username prompt.
  *  - GIT_LITERAL_PATHSPECS=1: file names like "a[1].txt" are not globs.
+ *    Not for git stash (literalPathspecs: false): since about git 2.4x,
+ *    "stash push --include-untracked" cleans up the untracked files with an
+ *    internal pathspec that this setting breaks, so they stayed in the folder
+ *    as well as in the stash. Stash commands mark file names with
+ *    ":(literal)" themselves (see literalPathspec in actions.js).
  *  - core.quotepath=false, color.ui=never: plain UTF-8 output without colors.
  */
-export function gitEnv(base = process.env, { readOnly = false } = {}) {
+export function gitEnv(base = process.env, { readOnly = false, literalPathspecs = true } = {}) {
   const env = { ...base };
   env.GIT_TERMINAL_PROMPT = '0';
-  env.GIT_LITERAL_PATHSPECS = '1';
+  if (literalPathspecs) env.GIT_LITERAL_PATHSPECS = '1';
+  else delete env.GIT_LITERAL_PATHSPECS;
   if (readOnly) env.GIT_OPTIONAL_LOCKS = '0';
   const extra = [
     ['core.quotepath', 'false'],
@@ -62,7 +68,7 @@ export function gitEnv(base = process.env, { readOnly = false } = {}) {
 }
 
 export const ENV_NOTE =
-  'GitThing runs git without a shell, with GIT_TERMINAL_PROMPT=0, GIT_LITERAL_PATHSPECS=1, ' +
+  'GitThing runs git without a shell, with GIT_TERMINAL_PROMPT=0, GIT_LITERAL_PATHSPECS=1 (not for git stash), ' +
   'core.quotepath=false and color.ui=never set through the environment.';
 
 function clip(s) {
@@ -84,9 +90,10 @@ export function createGitRunner({ log, gitBin = 'git', env = process.env }) {
    * @param {number} [opts.timeoutMs]
    * @param {number} [opts.maxOutput]
    * @param {string} [opts.stdin]
+   * @param {boolean} [opts.literalPathspecs=true] false: run without GIT_LITERAL_PATHSPECS (see gitEnv).
    */
   return function runGit(args, opts) {
-    const { cwd, kind = 'read', allowExit = [0], timeoutMs = 60_000, maxOutput = DEFAULT_MAX_OUTPUT, stdin } =
+    const { cwd, kind = 'read', allowExit = [0], timeoutMs = 60_000, maxOutput = DEFAULT_MAX_OUTPUT, stdin, literalPathspecs = true } =
       opts;
     const entry = log
       ? log.start({ cwd, kind, argv: ['git', ...args], display: formatCommand(['git', ...args]) })
@@ -98,7 +105,7 @@ export function createGitRunner({ log, gitBin = 'git', env = process.env }) {
       try {
         child = spawn(gitBin, args, {
           cwd,
-          env: gitEnv(env, { readOnly: kind === 'read' }),
+          env: gitEnv(env, { readOnly: kind === 'read', literalPathspecs }),
           windowsHide: true,
           stdio: ['pipe', 'pipe', 'pipe'],
         });

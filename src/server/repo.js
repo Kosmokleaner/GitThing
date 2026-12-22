@@ -484,6 +484,7 @@ export function createRepoService({ runGit, openPath }) {
           kind: 'write',
           allowExit: c.allowExit || [0],
           timeoutMs: action.network ? NETWORK_TIMEOUT : WRITE_TIMEOUT,
+          literalPathspecs: c.literalPathspecs !== false,
         });
         results.push({ args: c.args, code: r.code, stdout: r.stdout, stderr: r.stderr, ok: r.ok });
         if (!r.ok) {

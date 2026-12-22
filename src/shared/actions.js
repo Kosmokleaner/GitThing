@@ -29,6 +29,22 @@ export class ActionError extends Error {
 
 const cmd = (...args) => ({ args });
 
+/**
+ * A git stash command. These run without GIT_LITERAL_PATHSPECS, which breaks
+ * how newer git cleans up untracked files on "stash push -u" (see gitEnv).
+ */
+const stashCmd = (...args) => ({ args, literalPathspecs: false });
+
+/**
+ * A file name as a pathspec that means exactly that file, for commands run
+ * without GIT_LITERAL_PATHSPECS: names with pattern characters (or a leading
+ * ":", git's pathspec magic) get git's ":(literal)" prefix; others stay as
+ * they are, so the shown command reads like what you would type.
+ */
+export function literalPathspec(p) {
+  return /[*?[\\]|^:/.test(p) ? `:(literal)${p}` : p;
+}
+
 function requireText(value, what) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new ActionError(`${what} is required.`);
@@ -261,8 +277,8 @@ export const ACTIONS = {
         if (/[\0\r\n]/.test(message)) throw new ActionError('The stash message must be one line.');
         args.push('-m', message.trim());
       }
-      if (paths !== undefined) args.push('--', ...requirePaths(paths));
-      return [{ args }];
+      if (paths !== undefined) args.push('--', ...requirePaths(paths).map(literalPathspec));
+      return [{ args, literalPathspecs: false }];
     },
   },
 
@@ -270,7 +286,7 @@ export const ACTIONS = {
     label: 'Apply stash',
     stashRef: true,
     build({ ref }) {
-      return [cmd('stash', 'apply', requireStashRef(ref))];
+      return [stashCmd('stash', 'apply', requireStashRef(ref))];
     },
   },
 
@@ -278,7 +294,7 @@ export const ACTIONS = {
     label: 'Pop stash',
     stashRef: true,
     build({ ref }) {
-      return [cmd('stash', 'pop', requireStashRef(ref))];
+      return [stashCmd('stash', 'pop', requireStashRef(ref))];
     },
   },
 
@@ -287,7 +303,7 @@ export const ACTIONS = {
     destructive: true,
     stashRef: true,
     build({ ref }) {
-      return [cmd('stash', 'drop', requireStashRef(ref))];
+      return [stashCmd('stash', 'drop', requireStashRef(ref))];
     },
   },
 };

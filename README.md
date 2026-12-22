@@ -155,7 +155,7 @@ shows stay exactly what you would type:
 | Setting | Why |
 | --- | --- |
 | `GIT_TERMINAL_PROMPT=0` | git fails instead of waiting for a username or password on a terminal nobody sees. Use a credential helper or SSH keys for remotes that need a login. |
-| `GIT_LITERAL_PATHSPECS=1` | A file named `a[1].txt` means exactly that file, not a pattern. |
+| `GIT_LITERAL_PATHSPECS=1` | A file named `a[1].txt` means exactly that file, not a pattern. Not for `git stash`, where newer git versions then leave untracked files behind; stash commands write such a name as `:(literal)a[1].txt` instead. |
 | `core.quotepath=false`, `color.ui=never` | Plain UTF-8 output without color codes. |
 | `GIT_OPTIONAL_LOCKS=0` (read-only commands) | Refreshing never competes with your other git tools for the index lock. |
 
