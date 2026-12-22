@@ -107,6 +107,10 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Fixed
 
+- When the running server is older than the page (GitThing was updated but
+  not restarted), the page says to restart GitThing. This now also covers
+  actions the server doesn't know yet (e.g. stash) and servers too old to
+  report it themselves, instead of a raw "Unknown action" error.
 - Listing branches is much faster in repositories with many branches: with
   3,000 remote branches it took 12 seconds on Windows, now 0.2 seconds. Git's
   short branch names check every name for clashes with other refs; GitThing

@@ -2403,7 +2403,8 @@ async function main() {
   applyStashTab();
   try {
     state.info = await api.info();
-    if (state.info.stale) toast(RESTART_MESSAGE, { type: 'error' });
+    // A server from before the stale check doesn't report it at all: it's older still.
+    if (state.info.stale || state.info.stale === undefined) toast(RESTART_MESSAGE, { type: 'error' });
   } catch (err) {
     showError(err);
   }

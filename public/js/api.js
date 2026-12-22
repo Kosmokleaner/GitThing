@@ -51,9 +51,10 @@ async function request(method, path, { query, body } = {}) {
   } catch {
     data = null;
   }
-  if (res.status === 404 && data && /^Unknown endpoint/.test(data.error || '')) {
-    // The page asks for something the running server doesn't have yet.
-    throw new ApiError(RESTART_MESSAGE, 404, data);
+  if (data && ((res.status === 404 && /^Unknown endpoint/.test(data.error || '')) || (res.status === 400 && /^Unknown action:/.test(data.error || '')))) {
+    // The page asks for something the running server doesn't have yet: the
+    // page files are read fresh from disk, the server code only at its start.
+    throw new ApiError(RESTART_MESSAGE, res.status, data);
   }
   if (!res.ok) {
     throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status, data);
