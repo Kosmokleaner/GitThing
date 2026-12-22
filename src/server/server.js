@@ -149,6 +149,10 @@ export function createApp(options = {}) {
         );
       case 'GET /api/commit':
         return sendJson(res, 200, await repo.getCommit(q.get('repo'), q.get('hash'), { context: q.get('context') }));
+      case 'GET /api/stashes':
+        return sendJson(res, 200, await repo.getStashes(q.get('repo')));
+      case 'GET /api/stash':
+        return sendJson(res, 200, await repo.getStash(q.get('repo'), q.get('oid'), { context: q.get('context') }));
       case 'GET /api/diff':
         return sendJson(
           res,

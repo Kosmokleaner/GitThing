@@ -182,6 +182,35 @@ export function parseBranches(text) {
   return { local, remote };
 }
 
+/** Format for `git stash list` matching parseStashList(): one stash per line. */
+export const STASH_FORMAT = ['%H', '%P', '%gd', '%cI', '%gs'].join('%x00');
+
+/**
+ * Parse `git stash list --format=STASH_FORMAT`.
+ * The subject is "WIP on <branch>: <commit> <subject>" without a message,
+ * or "On <branch>: <message>" with one.
+ */
+export function parseStashList(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    const [oid, parents, ref, date, subject = ''] = line.replace(/\r$/, '').split('\0');
+    const m = /^(WIP on|On) (.*?): (.*)$/.exec(subject);
+    out.push({
+      oid,
+      ref,
+      index: Number((/\{(\d+)\}/.exec(ref) || [])[1] ?? out.length),
+      date,
+      branch: m ? m[2] : null,
+      message: m ? m[3] : subject,
+      wip: !!m && m[1] === 'WIP on',
+      // A third parent holds the untracked files (stash push --include-untracked).
+      untracked: (parents || '').split(' ').filter(Boolean).length >= 3,
+    });
+  }
+  return out;
+}
+
 /** Fields for `git log -z --format=LOG_FORMAT` matching parseLog(). */
 export const LOG_FIELDS = ['%H', '%h', '%P', '%an', '%ae', '%aI', '%D', '%s'];
 export const LOG_FORMAT = LOG_FIELDS.join('%x00');

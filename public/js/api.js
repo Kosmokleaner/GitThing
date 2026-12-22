@@ -68,6 +68,8 @@ export const api = {
   branches: (repo, scope) => request('GET', '/api/branches', { query: { repo, scope } }),
   log: (repo, opts = {}) => request('GET', '/api/log', { query: { repo, ...opts } }),
   commit: (repo, hash, opts = {}) => request('GET', '/api/commit', { query: { repo, hash, ...opts } }),
+  stashes: (repo) => request('GET', '/api/stashes', { query: { repo } }),
+  stash: (repo, oid, opts = {}) => request('GET', '/api/stash', { query: { repo, oid, ...opts } }),
   diff: (repo, opts) => request('GET', '/api/diff', { query: { repo, ...opts } }),
   lastMessage: (repo) => request('GET', '/api/last-message', { query: { repo } }),
   fs: (path) => request('GET', '/api/fs', { query: { path } }),

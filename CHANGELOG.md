@@ -23,6 +23,11 @@ All notable changes to GitThing are listed here. The format follows
   - Modern is the previous look.
   - The automatic theme, which followed the system's light or dark mode, is
     gone; pick light or dark directly.
+- An empty file section (e.g. no staged changes) shows only its header,
+  without a "No files" box.
+- "Discard all…" in the menus is no longer drawn in red; it still asks
+  before discarding anything.
+- The README shows the logo at 64 px, pixel for pixel.
 - File-row and section buttons (discard, stage, unstage, mark resolved) use
   the same small icons and size everywhere, and rows no longer shift when
   their buttons appear.
@@ -55,6 +60,19 @@ All notable changes to GitThing are listed here. The format follows
 
 ### Added
 
+- Stash, off by default: turn it on in Settings ("Show the Stash tab").
+  - In the Changes tab, right-click files › Stash… sets just those files
+    aside (all their changes, staged and unstaged; untracked files too).
+    Stash all… in the section's right-click menu and in Changes › Stash all…
+    sets everything aside, with or without untracked files. Both ask for an
+    optional message.
+  - Staged deletions and renamed files can't be stashed one by one (git
+    would save the stash and then fail, leaving the changes in place too);
+    the menu greys them out and the server refuses them before git runs.
+  - The Stash tab lists the stashes with their diffs, including stashed
+    untracked files, and applies, pops or drops them (Drop asks first).
+    Before acting, the server checks that `stash@{n}` still names the stash
+    shown, so a list that changed meanwhile can't hit the wrong one.
 - Diffs highlight the changed words within a changed line, and the unchanged
   rest of that line is a little fainter. A removed line is paired with the
   added line in the same place; lines that were rewritten completely are

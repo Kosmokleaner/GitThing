@@ -38,11 +38,12 @@ const state = {
   data: null, // result of /api/state
   tab: 'changes',
   selection: { section: null, paths: new Set(), anchor: null },
-  view: null, // { kind: 'file', section, file } | { kind: 'commit', hash }
+  view: null, // { kind: 'file', section, file } | { kind: 'commit', hash } | { kind: 'stash', oid, ref }
   viewResult: null, // last loaded diff/commit
   viewToken: 0,
   showAllLines: false,
   history: { commits: [], hasMore: false, loading: false, all: false, key: null },
+  stash: { list: [], loaded: false },
 };
 
 /* ------------------------------------------------------------------ */
@@ -234,6 +235,8 @@ async function openRepo(path, { silent = false } = {}) {
   state.view = null;
   state.viewResult = null;
   state.history = { commits: [], hasMore: false, loading: false, all: $('history-all').checked, key: null };
+  state.stash = { list: [], loaded: false };
+  renderStashes();
   addRecent(data.root);
   history.replaceState(null, '', `#repo=${encodeURIComponent(data.root)}`);
   document.title = `${basename(data.root)} – GitThing`;
@@ -243,6 +246,7 @@ async function openRepo(path, { silent = false } = {}) {
   renderAll();
   renderContent();
   if (state.tab === 'history') loadHistory(true);
+  if (settings.stashTab) loadStashes();
   return true;
 }
 
@@ -283,6 +287,7 @@ async function refresh() {
   renderAll();
   revalidateView();
   if (state.tab === 'history' && historyKey() !== state.history.key) loadHistory(true);
+  if (settings.stashTab) loadStashes();
 }
 
 let lastFocusRefresh = 0;
@@ -642,6 +647,7 @@ function showFileMenu(section, files, x, y) {
     const s = { paths: files.map((f) => f.path) };
     items.push({ label: `Mark as resolved (stage)${many}`, tip: actionTip('stage', s), run: () => runAction('stage', s) });
   }
+  if (settings.stashTab && section !== 'conflicts') items.push(stashFilesItem(section, files, many));
   if (n === 1) {
     const f = files[0];
     items.push('-');
@@ -745,13 +751,14 @@ function showSectionMenu(section, x, y) {
     items.push({ label: 'Stage all', tip: actionTip('stageAll'), run: () => runAction('stageAll'), disabled: !files.length });
     items.push({
       label: 'Discard all…',
-      danger: true,
       disabled: !files.length,
       tip: files.length ? actionTip('discard', discardParams(files)) : noGitTip('Nothing to discard.'),
       run: () => discard(files),
     });
+    if (settings.stashTab) items.push(stashAllItem());
   } else if (section === 'staged') {
     items.push({ label: 'Unstage all', tip: actionTip('unstageAll'), run: () => runAction('unstageAll'), disabled: !files.length });
+    if (settings.stashTab) items.push(stashAllItem());
   } else {
     const s = { paths: files.map((f) => f.path) };
     items.push({ label: 'Mark all as resolved', tip: actionTip('stage', s), run: () => runAction('stage', s), disabled: !files.length });
@@ -1026,6 +1033,15 @@ function renderContentHead() {
     title.append(h('strong', {}, `Commit ${v.hash.slice(0, 10)}`));
     if (r && r.commit) title.append(h('span', { class: 'mode' }, r.commit.message.split('\n')[0]));
     btn('Copy hash', noGitTip('Copies the full commit hash.'), async () => (await copyText(v.hash)) && toast('Copied hash.'));
+  } else if (v.kind === 'stash') {
+    const s = currentStash();
+    title.append(h('strong', {}, v.ref));
+    if (s) title.append(h('span', { class: 'mode' }, stashTitle(s)));
+    if (s) {
+      for (const [name, label] of [['stashApply', 'Apply'], ['stashPop', 'Pop'], ['stashDrop', 'Drop…']]) {
+        btn(label, actionTip(name, { ref: s.ref }, { desc: STASH_DESC[name] }), () => runStash(name, s));
+      }
+    }
   }
 }
 
@@ -1043,7 +1059,15 @@ function renderContent() {
       h(
         'div',
         { class: 'empty muted' },
-        state.tab === 'history' ? 'Select a commit to see its changes.' : clean ? 'Nothing to commit, working tree clean.' : 'Select a file to see its changes.',
+        state.tab === 'history'
+          ? 'Select a commit to see its changes.'
+          : state.tab === 'stash'
+            ? state.stash.list.length
+              ? 'Select a stash to see its changes.'
+              : 'No stashes. To set changes aside, right-click files in the Changes tab and pick "Stash…", or "Stash all…" for everything.'
+            : clean
+              ? 'Nothing to commit, working tree clean.'
+              : 'Select a file to see its changes.',
       ),
     );
     return;
@@ -1063,6 +1087,10 @@ function renderContent() {
     body.insertAdjacentHTML('beforeend', html);
   } else if (v.kind === 'commit') {
     body.append(commitInfoEl(r.commit, r.files));
+    const { html } = renderDiffHtml(r.files, opts);
+    body.insertAdjacentHTML('beforeend', html);
+  } else if (v.kind === 'stash') {
+    body.append(stashInfoEl(currentStash(), r.commit, r.files));
     const { html } = renderDiffHtml(r.files, opts);
     body.insertAdjacentHTML('beforeend', html);
   }
@@ -1097,6 +1125,11 @@ function commitInfoEl(c, files) {
   if (c.parents.length > 1) {
     info.append(h('div', { class: 'muted', style: 'margin-top:0.5em' }, 'Merge commit: changes are shown against the first parent.'));
   }
+  return h('div', {}, info, changedFilesEl(files));
+}
+
+/** The list of changed files above a commit's or stash's diff; each links to its part of the diff. */
+function changedFilesEl(files) {
   const list = h('ul');
   files.forEach((f, idx) => {
     let add = 0;
@@ -1114,12 +1147,12 @@ function commitInfoEl(c, files) {
         {},
         h('span', { class: `st st-${letter}` }, letter),
         a,
+        f.untracked ? h('span', { class: 'muted' }, 'untracked') : null,
         f.binary ? h('span', { class: 'muted' }, 'binary') : [h('span', { class: 'stat-add' }, `+${add}`), h('span', { class: 'stat-del' }, `−${del}`)],
       ),
     );
   });
-  const box = h('div', {}, info, h('div', { class: 'commit-files' }, h('div', { class: 'muted' }, `${files.length} file${files.length === 1 ? '' : 's'} changed`), list));
-  return box;
+  return h('div', { class: 'commit-files' }, h('div', { class: 'muted' }, `${files.length} file${files.length === 1 ? '' : 's'} changed`), list);
 }
 
 function refChip(ref) {
@@ -1194,7 +1227,7 @@ function commitItem(c) {
 
 function markCurrentCommit() {
   const hash = state.view && state.view.kind === 'commit' ? state.view.hash : null;
-  for (const li of document.querySelectorAll('.commit')) li.classList.toggle('current', li.dataset.hash === hash);
+  for (const li of $('commit-list').querySelectorAll('.commit')) li.classList.toggle('current', li.dataset.hash === hash);
 }
 
 function showCommitMenu(c, x, y) {
@@ -1378,6 +1411,217 @@ async function createBranchDialog(startPoint) {
   if (!values || !values.name.trim()) return;
   const name = values.name.trim();
   runAction('createBranch', { name, startPoint, checkout: values.checkout }, { success: `Created branch ${name}.` });
+}
+
+/* ------------------------------------------------------------------ */
+/* stash                                                               */
+/* ------------------------------------------------------------------ */
+
+const STASH_PUSH_DESC = 'Sets all your uncommitted changes aside and cleans the working tree, so you can work on something else. The Stash tab brings them back.';
+const STASH_FILES_DESC = 'Sets all changes to these files aside, staged and unstaged, and removes them from your files. The Stash tab brings them back.';
+
+/** "Stash all…": every uncommitted change, from the Changes menu and section menus. */
+function stashAllItem() {
+  const can = hasChangesToStash();
+  return {
+    label: 'Stash all…',
+    disabled: !can,
+    tip: can ? actionTip('stashPush', { includeUntracked: true }, { desc: STASH_PUSH_DESC }) : noGitTip('Nothing to stash.'),
+    run: () => stashPushDialog(),
+  };
+}
+
+/**
+ * "Stash…" for the selected files. git can stash single files that exist in
+ * the index or the working tree; a staged deletion or a rename it can't.
+ */
+function stashFilesItem(section, files, many) {
+  const label = `Stash${many}…`;
+  if (section === 'staged' && files.some((f) => f.status === 'D' || f.origPath)) {
+    return { label, disabled: true, tip: infoTip('Stash', "Staged deletions and renamed files can't be stashed one by one. Use Stash all… instead.") };
+  }
+  return { label, tip: actionTip('stashPush', stashFileParams(files), { desc: STASH_FILES_DESC }), run: () => stashPushDialog(files) };
+}
+
+function stashFileParams(files, message) {
+  return { message, paths: [...new Set(files.map((f) => f.path))], includeUntracked: files.some((f) => f.untracked) };
+}
+const STASH_DESC = {
+  stashApply: 'Puts the stashed changes back into your files and keeps the stash.',
+  stashPop: 'Puts the stashed changes back into your files and removes the stash. If they conflict with your files, the stash is kept.',
+  stashDrop: 'Deletes the stash without putting its changes back.',
+};
+
+const currentStash = () => (state.view && state.view.kind === 'stash' ? state.stash.list.find((s) => s.oid === state.view.oid) : undefined);
+const stashTitle = (s) => (s.wip ? `WIP: ${s.message}` : s.message);
+function hasChangesToStash() {
+  const d = state.data;
+  return !!d && d.isRepo && (d.files.staged.length > 0 || d.files.unstaged.length > 0);
+}
+
+/** Show or hide the Stash tab to match the setting. */
+function applyStashTab() {
+  $('stash-tab').hidden = !settings.stashTab;
+  if (settings.stashTab) {
+    if (state.repo && !state.stash.loaded) loadStashes();
+  } else if (state.tab === 'stash') {
+    switchTab('changes');
+  }
+}
+
+async function loadStashes() {
+  if (!state.repo) return;
+  const repo = state.repo;
+  let res;
+  try {
+    res = await api.stashes(repo);
+  } catch (err) {
+    if (state.tab === 'stash') showError(err);
+    return;
+  }
+  if (repo !== state.repo) return;
+  state.stash = { list: res.stashes, loaded: true };
+  renderStashes();
+}
+
+function renderStashes() {
+  const list = $('stash-list');
+  const stashes = state.stash.list;
+  $('stash-count').textContent = stashes.length ? String(stashes.length) : '';
+  list.textContent = '';
+  for (const s of stashes) list.append(stashItem(s));
+  if (!stashes.length && state.stash.loaded) list.append(h('li', { class: 'empty muted' }, 'No stashes.'));
+  const v = state.view;
+  if (v && v.kind === 'stash') {
+    // Popping or dropping renumbers the others: follow the stash by its commit id.
+    const cur = stashes.find((s) => s.oid === v.oid);
+    if (!cur) {
+      state.view = null;
+      state.viewResult = null;
+      renderContent();
+    } else if (cur.ref !== v.ref) {
+      v.ref = cur.ref;
+      renderContentHead();
+    }
+  } else if (state.tab === 'stash' && !v) {
+    renderContent();
+  }
+  markCurrentStash();
+}
+
+function stashItem(s) {
+  return h(
+    'li',
+    { class: 'commit stash', dataset: { oid: s.oid } },
+    h('div', { class: 'subject' }, stashTitle(s)),
+    h(
+      'div',
+      { class: 'meta' },
+      h('span', { class: 'hash' }, s.ref),
+      s.branch ? ` · on ${s.branch}` : '',
+      s.untracked ? ' · with untracked files' : '',
+      ' · ',
+      h('span', { title: new Date(s.date).toLocaleString() }, relativeTime(s.date)),
+    ),
+  );
+}
+
+function markCurrentStash() {
+  const oid = state.view && state.view.kind === 'stash' ? state.view.oid : null;
+  for (const li of $('stash-list').querySelectorAll('.stash')) li.classList.toggle('current', li.dataset.oid === oid);
+}
+
+async function showStash(oid) {
+  const s = state.stash.list.find((x) => x.oid === oid);
+  if (!s) return;
+  state.view = { kind: 'stash', oid, ref: s.ref };
+  state.showAllLines = false;
+  markCurrentStash();
+  renderContentHead();
+  const token = ++state.viewToken;
+  try {
+    const res = await api.stash(state.repo, oid, { context: settings.contextLines });
+    if (token !== state.viewToken) return;
+    state.viewResult = res;
+    renderContent();
+    $('content-body').scrollTop = 0;
+  } catch (err) {
+    if (token !== state.viewToken) return;
+    $('content-body').textContent = '';
+    $('content-body').append(h('div', { class: 'empty error-text' }, err.message));
+  }
+}
+
+function stashInfoEl(s, c, files) {
+  const row = (k, v) => h('tr', {}, h('td', {}, k), h('td', {}, v));
+  const info = h(
+    'div',
+    { class: 'commit-info' },
+    h(
+      'table',
+      {},
+      row('Stash', h('span', { class: 'mono' }, s ? s.ref : c.hash.slice(0, 10))),
+      row('Made on', h('span', {}, s && s.branch ? `${s.branch} at ` : '', h('span', { class: 'mono' }, (c.parents[0] || '').slice(0, 10)))),
+      row('Date', `${new Date(c.date).toLocaleString()} (${relativeTime(c.date)})`),
+    ),
+    h('div', { class: 'msg' }, s ? stashTitle(s) : c.message),
+  );
+  if (files.some((f) => f.untracked)) {
+    info.append(h('div', { class: 'muted', style: 'margin-top:0.5em' }, 'Includes untracked (new) files, marked "untracked" below.'));
+  }
+  return h('div', {}, info, changedFilesEl(files));
+}
+
+/** Apply, pop or drop a stash. The server checks that the ref still names this stash. */
+function runStash(name, s) {
+  const done = { stashApply: `Applied ${s.ref}.`, stashPop: `Applied and removed ${s.ref}.`, stashDrop: `Dropped ${s.ref}.` }[name];
+  return runAction(name, { ref: s.ref, oid: s.oid }, {
+    success: done,
+    confirmTitle: 'Drop stash',
+    confirmMessage: `Delete ${s.ref} "${stashTitle(s)}"? Its changes are lost.`,
+    confirmLabel: 'Drop',
+  });
+}
+
+function showStashMenu(s, x, y) {
+  showMenu({
+    x,
+    y,
+    items: [
+      { label: 'Apply', tip: actionTip('stashApply', { ref: s.ref }, { desc: STASH_DESC.stashApply }), run: () => runStash('stashApply', s) },
+      { label: 'Pop', tip: actionTip('stashPop', { ref: s.ref }, { desc: STASH_DESC.stashPop }), run: () => runStash('stashPop', s) },
+      '-',
+      { label: 'Drop…', tip: actionTip('stashDrop', { ref: s.ref }, { desc: STASH_DESC.stashDrop }), run: () => runStash('stashDrop', s) },
+    ],
+  });
+}
+
+/** Stash the given files, or (without files) all changes. */
+async function stashPushDialog(files) {
+  if (!files && !hasChangesToStash()) return;
+  const what = !files ? 'all changes' : files.length === 1 ? `"${files[0].path}"` : `${files.length} files`;
+  const params = (v) => (files ? stashFileParams(files, v.message) : { message: v.message, includeUntracked: v.includeUntracked });
+  // git also records the other files' staged changes in a stash of single
+  // files (they stay staged here, and applying the stash later leaves them as they are).
+  const chosen = new Set(files ? files.map((f) => f.path) : []);
+  const otherStaged = files ? filesOf('staged').filter((f) => !chosen.has(f.path)) : [];
+  const help = otherStaged.length
+    ? `Note: git also records the staged changes of ${otherStaged.length === 1 ? `"${otherStaged[0].path}"` : `${otherStaged.length} other files`} in this stash. They stay staged here.`
+    : undefined;
+  const values = await promptDialog({
+    title: files ? `Stash ${what}` : 'Stash all changes',
+    okLabel: 'Stash',
+    fields: [
+      { name: 'message', label: 'Message (optional)', placeholder: 'e.g. half-done login fix', help },
+      ...(files ? [] : [{ name: 'includeUntracked', label: 'Include untracked (new) files', type: 'checkbox', value: true }]),
+    ],
+    preview: (v) => {
+      const p = previewAction('stashPush', params(v), ctx());
+      return p.ok ? { lines: p.lines } : { error: p.error };
+    },
+  });
+  if (!values) return;
+  runAction('stashPush', params(values), { success: `Stashed ${what}. The Stash tab lists it.` });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1665,7 +1909,6 @@ function changesMenu() {
     },
     {
       label: 'Discard all…',
-      danger: true,
       disabled: !unstaged.length,
       tip: unstaged.length
         ? actionTip('discard', discardParams(unstaged), { desc: 'Throws away every unstaged change and deletes new (untracked) files.' })
@@ -1677,6 +1920,7 @@ function changesMenu() {
     const s = { paths: conflicts.map((f) => f.path) };
     items.push({ label: 'Mark all as resolved', tip: actionTip('stage', s, { desc: 'Stages every conflicted file, marking it as resolved.' }), run: () => runAction('stage', s) });
   }
+  if (settings.stashTab) items.push(stashAllItem());
   items.push('-');
   items.push({ label: 'Commit', disabled: !canCommit(), tip: commitTip, run: doCommit });
   items.push({
@@ -1873,6 +2117,7 @@ async function openSettings() {
   if (result) {
     const needsReload = result.contextLines !== settings.contextLines || result.ignoreWhitespace !== settings.ignoreWhitespace;
     updateSettings(result, { rerender: true });
+    applyStashTab();
     if (needsReload) reloadView();
   }
 }
@@ -1960,6 +2205,36 @@ function wire() {
   for (const tab of document.querySelectorAll('.tab')) {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
   }
+
+  // stash tab
+  const stashList = $('stash-list');
+  const stashOf = (e) => {
+    const li = e.target.closest('.stash');
+    return li ? state.stash.list.find((x) => x.oid === li.dataset.oid) : undefined;
+  };
+  stashList.addEventListener('click', (e) => {
+    const s = stashOf(e);
+    if (s) showStash(s.oid);
+  });
+  stashList.addEventListener('contextmenu', (e) => {
+    const s = stashOf(e);
+    if (!s) return;
+    e.preventDefault();
+    showStash(s.oid);
+    showStashMenu(s, e.clientX, e.clientY);
+  });
+  stashList.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const list = state.stash.list;
+    const cur = state.view && state.view.kind === 'stash' ? list.findIndex((x) => x.oid === state.view.oid) : -1;
+    const next = list[Math.max(0, Math.min(list.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (next) {
+      showStash(next.oid);
+      const li = stashList.querySelector(`.stash[data-oid="${next.oid}"]`);
+      if (li) li.scrollIntoView({ block: 'nearest' });
+    }
+  });
 
   // file lists
   const sections = $('file-sections');
@@ -2092,6 +2367,7 @@ function reloadView() {
   if (!v) return;
   if (v.kind === 'file') showFile(v.section, v.file, { keepScroll: true });
   else if (v.kind === 'commit') showCommit(v.hash);
+  else if (v.kind === 'stash') showStash(v.oid);
 }
 
 function switchTab(tab) {
@@ -2099,13 +2375,12 @@ function switchTab(tab) {
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.tab === tab);
   $('changes-panel').hidden = tab !== 'changes';
   $('history-panel').hidden = tab !== 'history';
-  if (tab === 'history') {
-    if (state.history.key !== historyKey() || !state.history.commits.length) loadHistory(true);
-    if (state.view && state.view.kind === 'file') {
-      state.view = null;
-      state.viewResult = null;
-    }
-  } else if (state.view && state.view.kind === 'commit') {
+  $('stash-panel').hidden = tab !== 'stash';
+  if (tab === 'history' && (state.history.key !== historyKey() || !state.history.commits.length)) loadHistory(true);
+  if (tab === 'stash') loadStashes();
+  // The content pane shows only what belongs to the open tab.
+  const TAB_VIEW = { changes: 'file', history: 'commit', stash: 'stash' };
+  if (state.view && state.view.kind !== TAB_VIEW[tab]) {
     state.view = null;
     state.viewResult = null;
   }
@@ -2125,6 +2400,7 @@ function repoFromHash() {
 
 async function main() {
   wire();
+  applyStashTab();
   try {
     state.info = await api.info();
     if (state.info.stale) toast(RESTART_MESSAGE, { type: 'error' });

@@ -13,6 +13,7 @@ import {
   parseCommitInfo,
   parseLog,
   parseRemotes,
+  parseStashList,
   parseStatus,
 } from '../shared/parse.js';
 import { GitError } from './git.js';
@@ -186,6 +187,37 @@ export function createRepoService({ runGit, openPath }) {
     return { commit: parseCommitInfo(info.stdout), files, truncated: patch.truncated };
   }
 
+  async function getStashes(p) {
+    const { root } = await repoRoot(p);
+    const r = await git(root, QUERIES.stashList());
+    return { stashes: parseStashList(r.stdout) };
+  }
+
+  /**
+   * One stash: its changes against the commit it was made on, plus its
+   * untracked files (kept in the stash's third parent) as added files.
+   */
+  async function getStash(p, oid, { context } = {}) {
+    const { root } = await repoRoot(p);
+    if (typeof oid !== 'string' || !/^[0-9a-fA-F]{4,64}$/.test(oid)) throw new UserError('Invalid stash.');
+    const u = clampInt(context, 0, 1000, 3);
+    const [info, patch] = await Promise.all([git(root, QUERIES.commitInfo(oid)), git(root, QUERIES.commitPatch(oid, u))]);
+    const commit = parseCommitInfo(info.stdout);
+    let files = parseDiff(patch.stdout);
+    let truncated = patch.truncated;
+    if (commit.parents.length >= 3) {
+      const extra = await git(root, QUERIES.commitPatch(commit.parents[2], u));
+      const added = parseDiff(extra.stdout);
+      for (const f of added) f.untracked = true;
+      files = files.concat(added);
+      truncated ||= extra.truncated;
+    }
+    await addBinarySizes(root, files);
+    const sortPath = (f) => f.newPath || f.oldPath || '';
+    files.sort((a, b) => comparePaths(sortPath(a), sortPath(b)));
+    return { commit, files, truncated };
+  }
+
   async function getDiff(p, { path: file, origPath, mode, context, ignoreWhitespace } = {}) {
     const { root } = await repoRoot(p);
     requireRelPath(file);
@@ -321,6 +353,28 @@ export function createRepoService({ runGit, openPath }) {
 
     return withLock(root || 'global', async () => {
       const ctx = action.needsContext ? await getContext(root) : {};
+      if (name === 'stashPush' && Array.isArray(safeParams.paths)) {
+        // git saves the stash and only then fails on a path that is neither in
+        // the index nor in the working tree (a staged deletion, the old name of
+        // a rename), leaving the changes in place as well. Refuse those first.
+        for (const f of safeParams.paths) {
+          requireRelPath(f);
+          insideRepo(root, f);
+        }
+        const r = await runGit(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...safeParams.paths], { cwd });
+        const known = new Set(r.stdout.split('\0').filter(Boolean));
+        const missing = safeParams.paths.filter((f) => !known.has(f));
+        if (missing.length) {
+          throw new UserError(`These files can't be stashed one by one (staged deletions or renames): ${missing.join(', ')}. Stash all changes instead.`);
+        }
+      }
+      if (action.stashRef && safeParams.oid !== undefined) {
+        // The list may have changed since the page showed it (e.g. a stash made elsewhere).
+        const r = await runGit(['rev-parse', '--verify', '--quiet', `${safeParams.ref}^{commit}`], { cwd, allowExit: [0, 1] });
+        if (r.stdout.trim() !== String(safeParams.oid)) {
+          throw new UserError('The list of stashes changed since it was shown. Refresh and try again.', 409);
+        }
+      }
       let commands;
       try {
         commands = buildAction(name, safeParams, ctx);
@@ -372,6 +426,8 @@ export function createRepoService({ runGit, openPath }) {
     getBranches,
     getLog,
     getCommit,
+    getStashes,
+    getStash,
     getDiff,
     getLastMessage,
     runAction,

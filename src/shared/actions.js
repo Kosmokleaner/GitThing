@@ -56,6 +56,12 @@ function requirePaths(paths) {
   return paths;
 }
 
+/** A stash entry as `git stash list` names it: stash@{0}, stash@{1}, … */
+function requireStashRef(value) {
+  if (typeof value !== 'string' || !/^stash@\{\d+\}$/.test(value)) throw new ActionError('Invalid stash.');
+  return value;
+}
+
 function defaultRemote(ctx, explicit) {
   if (explicit) return requireName(explicit, 'Remote name');
   const remotes = ctx.remotes || [];
@@ -239,6 +245,49 @@ export const ACTIONS = {
     destructive: true,
     build({ name }) {
       return [cmd('remote', 'remove', requireName(name, 'Remote name'))];
+    },
+  },
+
+  // Stash. The server checks that `ref` still names the stash with commit
+  // `oid` (when given), so a list that changed meanwhile can't hit the wrong one.
+  // With `paths`, only those files are stashed (all their changes, staged and
+  // unstaged); untracked ones need includeUntracked.
+  stashPush: {
+    label: 'Stash changes',
+    build({ message, includeUntracked, paths }) {
+      const args = ['stash', 'push'];
+      if (includeUntracked) args.push('--include-untracked');
+      if (typeof message === 'string' && message.trim() !== '') {
+        if (/[\0\r\n]/.test(message)) throw new ActionError('The stash message must be one line.');
+        args.push('-m', message.trim());
+      }
+      if (paths !== undefined) args.push('--', ...requirePaths(paths));
+      return [{ args }];
+    },
+  },
+
+  stashApply: {
+    label: 'Apply stash',
+    stashRef: true,
+    build({ ref }) {
+      return [cmd('stash', 'apply', requireStashRef(ref))];
+    },
+  },
+
+  stashPop: {
+    label: 'Pop stash',
+    stashRef: true,
+    build({ ref }) {
+      return [cmd('stash', 'pop', requireStashRef(ref))];
+    },
+  },
+
+  stashDrop: {
+    label: 'Drop stash',
+    destructive: true,
+    stashRef: true,
+    build({ ref }) {
+      return [cmd('stash', 'drop', requireStashRef(ref))];
     },
   },
 };

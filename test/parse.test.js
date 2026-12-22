@@ -4,6 +4,7 @@ import {
   comparePaths,
   groupStatus,
   parseBranches,
+  parseStashList,
   parseCommitInfo,
   parseLog,
   parseRemotes,
@@ -173,4 +174,17 @@ test('parseRemotes groups fetch and push URLs', () => {
     { name: 'origin', fetchUrl: 'https://example.com/r.git', pushUrl: 'https://example.com/r.git' },
     { name: 'backup', fetchUrl: 'C:\\backups\\r.git', pushUrl: 'ssh://other/r.git' },
   ]);
+});
+
+test('parseStashList reads refs, branches, messages and untracked parts', () => {
+  const line = (...f) => f.join('\0');
+  const text = [
+    line('a1', 'p1 i1 u1', 'stash@{0}', '2026-12-21T10:00:00+01:00', 'On feature/ä: half done: really'),
+    line('b2', 'p2 i2', 'stash@{1}', '2026-12-20T10:00:00+01:00', 'WIP on main: abc1234 Fix the thing'),
+  ].join('\n') + '\n';
+  assert.deepEqual(parseStashList(text), [
+    { oid: 'a1', ref: 'stash@{0}', index: 0, date: '2026-12-21T10:00:00+01:00', branch: 'feature/ä', message: 'half done: really', wip: false, untracked: true },
+    { oid: 'b2', ref: 'stash@{1}', index: 1, date: '2026-12-20T10:00:00+01:00', branch: 'main', message: 'abc1234 Fix the thing', wip: true, untracked: false },
+  ]);
+  assert.deepEqual(parseStashList(''), []);
 });

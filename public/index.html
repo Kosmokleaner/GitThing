@@ -66,6 +66,7 @@
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="changes" role="tab" type="button">Changes <span class="badge" id="changes-count"></span></button>
         <button class="tab" data-tab="history" role="tab" type="button">History</button>
+        <button class="tab" data-tab="stash" role="tab" type="button" id="stash-tab" hidden>Stash <span class="badge" id="stash-count"></span></button>
       </nav>
 
       <div class="tab-panel" id="changes-panel">
@@ -101,6 +102,10 @@
         </div>
         <ul class="commit-list" id="commit-list" tabindex="0"></ul>
         <div class="history-more" id="history-more" hidden><button class="btn small" type="button">Load more</button></div>
+      </div>
+
+      <div class="tab-panel" id="stash-panel" hidden>
+        <ul class="commit-list" id="stash-list" tabindex="0"></ul>
       </div>
     </aside>
 

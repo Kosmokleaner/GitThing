@@ -3,7 +3,7 @@
 //
 // This module must stay free of Node.js and DOM APIs.
 
-import { BRANCH_FORMAT, COMMIT_FORMAT, LOG_FORMAT } from './parse.js';
+import { BRANCH_FORMAT, COMMIT_FORMAT, LOG_FORMAT, STASH_FORMAT } from './parse.js';
 
 export const QUERIES = {
   resolve: () => ['rev-parse', '--show-toplevel', '--absolute-git-dir'],
@@ -25,6 +25,7 @@ export const QUERIES = {
     return args;
   },
   lastMessage: () => ['log', '-1', '--format=%B'],
+  stashList: () => ['stash', 'list', `--format=${STASH_FORMAT}`],
   /** Reads object ids from stdin; prints "blob <size>" (or "<id> missing") per line, in order. */
   objectSizes: () => ['cat-file', '--batch-check=%(objecttype) %(objectsize)'],
   commitInfo: (hash) => ['show', '-s', `--format=${COMMIT_FORMAT}`, hash],

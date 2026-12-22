@@ -331,6 +331,73 @@ describe('repository workflow', () => {
     assert.match(failed.data.error, /No app is associated/);
   });
 
+  test('stash: push with untracked files, list, show, apply, pop, drop', async () => {
+    const repo = makeRepo({ files: { 'a.txt': 'one\n' } });
+    write(repo, 'a.txt', 'two\n');
+    write(repo, 'new ü.txt', 'brand new\n');
+    let r = await action(repo, 'stashPush', { message: 'half done', includeUntracked: true });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    let s = await state(repo);
+    assert.equal(s.files.unstaged.length, 0, 'the working tree is clean after stashing');
+
+    write(repo, 'a.txt', 'three\n');
+    assert.equal((await action(repo, 'stashPush', {})).status, 200);
+    let list = (await get('/api/stashes', { repo })).data.stashes;
+    assert.deepEqual(list.map((x) => [x.ref, x.message, x.untracked, x.branch]), [
+      ['stash@{0}', list[0].message, false, 'main'],
+      ['stash@{1}', 'half done', true, 'main'],
+    ]);
+    assert.equal(list[0].wip, true);
+
+    // The stash shows its tracked change and its untracked file.
+    const shown = (await get('/api/stash', { repo, oid: list[1].oid })).data;
+    assert.deepEqual(shown.files.map((f) => [f.newPath, f.status, !!f.untracked]), [
+      ['a.txt', 'modified', false],
+      ['new ü.txt', 'added', true],
+    ]);
+
+    // A stale ref/oid pair is refused instead of hitting another stash.
+    r = await action(repo, 'stashDrop', { ref: 'stash@{0}', oid: list[1].oid });
+    assert.equal(r.status, 409);
+    assert.equal((await get('/api/stashes', { repo })).data.stashes.length, 2);
+
+    assert.equal((await action(repo, 'stashDrop', { ref: 'stash@{0}', oid: list[0].oid })).status, 200);
+    list = (await get('/api/stashes', { repo })).data.stashes;
+    assert.deepEqual(list.map((x) => x.message), ['half done']);
+
+    assert.equal((await action(repo, 'stashApply', { ref: 'stash@{0}', oid: list[0].oid })).status, 200);
+    assert.equal(fs.readFileSync(path.join(repo, 'new ü.txt'), 'utf8'), 'brand new\n');
+    assert.equal((await get('/api/stashes', { repo })).data.stashes.length, 1, 'apply keeps the stash');
+
+    git(repo, 'checkout', '--', 'a.txt');
+    fs.rmSync(path.join(repo, 'new ü.txt'));
+    assert.equal((await action(repo, 'stashPop', { ref: 'stash@{0}', oid: list[0].oid })).status, 200);
+    assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'two\n');
+    assert.deepEqual((await get('/api/stashes', { repo })).data.stashes, [], 'pop removes the stash');
+  });
+
+  test('stash: single files, and staged deletions are refused before git runs', async () => {
+    const repo = makeRepo({ files: { 'a.txt': 'a\n', 'b.txt': 'b\n', 'c.txt': 'c\n' } });
+    write(repo, 'a.txt', 'a2\n');
+    write(repo, 'b.txt', 'b2\n');
+    write(repo, 'neu ü.txt', 'new\n');
+    let r = await action(repo, 'stashPush', { paths: ['a.txt', 'neu ü.txt'], includeUntracked: true, message: 'two files' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'a\n', 'a.txt is stashed');
+    assert.equal(fs.existsSync(path.join(repo, 'neu ü.txt')), false, 'the untracked file is stashed');
+    assert.equal(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8'), 'b2\n', 'b.txt keeps its change');
+
+    git(repo, 'rm', '-q', 'c.txt');
+    write(repo, 'other.txt', 'x\n');
+    r = await action(repo, 'stashPush', { paths: ['c.txt', 'other.txt'], includeUntracked: true });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /c\.txt/);
+    assert.doesNotMatch(r.data.error, /other\.txt/);
+    const list = (await get('/api/stashes', { repo })).data.stashes;
+    assert.deepEqual(list.map((x) => x.message), ['two files'], 'no half-made stash');
+    assert.equal(fs.existsSync(path.join(repo, 'other.txt')), true);
+  });
+
   test('failed commands return the git error message', async () => {
     const repo = makeRepo();
     const r = await action(repo, 'switchBranch', { name: 'does-not-exist' });

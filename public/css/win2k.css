@@ -478,7 +478,8 @@ body.busy .menubar::after {
   background: var(--field); color: var(--field-text); box-shadow: var(--sunken);
   min-height: 2.2em;
 }
-.file-list:empty::after { content: "No files"; display: block; padding: 0.25em 0.6em; color: var(--muted); }
+/* An empty section shows only its title bar: no box, no "No files". */
+.file-list:empty { display: none; }
 .file {
   display: flex; align-items: center; gap: 0.5em;
   height: 1.7em; padding: 0 2px 0 0.4em; cursor: default; user-select: none; white-space: nowrap;

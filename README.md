@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/img/logo-128.png" alt="GitThing logo" width="128" height="128">
+  <img src="public/img/logo-64.png" alt="GitThing logo" width="64" height="64">
 </p>
 
 # GitThing
@@ -41,6 +41,12 @@ behind every action.
   they run.
 - History: a commit list (current branch or all branches) with branch and tag
   labels, and the full commit details and diff.
+- Stash (optional, turn it on in Settings): right-click files in the
+  Changes tab › Stash… sets just those files aside, untracked ones
+  included; Stash all… (section right-click menu, or Changes › Stash all…)
+  sets everything aside. The Stash tab lists the stashes with their diffs
+  and applies, pops or drops them. Staged deletions and renames can only be
+  stashed with Stash all….
 - Command log panel: every git command with its time, duration, exit code,
   stdout and stderr.
 - Diffs highlight the changed words within a changed line and show the
@@ -48,15 +54,16 @@ behind every action.
   files show their size before and after.
 - Settings: UI and code font size, code font, tab size, show tabs (→),
   spaces (·) and line endings (CR / LF), line wrapping, diff context lines,
-  ignoring whitespace changes, highlighting changed words, and the theme:
+  ignoring whitespace changes, highlighting changed words, the Stash tab
+  (off by default), and the theme:
   Win2k Light (default), Win2k Dark, Modern Light or Modern Dark.
 - ASCII and Unicode everywhere: file names, branch names, commit messages and
   file content. Control characters, invisible characters (such as zero-width
   spaces), bidirectional-override characters and invalid UTF-8 are always
   highlighted in diffs.
 
-Not yet: stash, side-by-side diffs, staging single hunks or lines, merge,
-rebase and tags. See the [roadmap](#roadmap).
+Not yet: side-by-side diffs, staging single hunks or lines, merge, rebase
+and tags. See the [roadmap](#roadmap).
 
 ## Requirements
 
@@ -208,7 +215,6 @@ with `Cache-Control: no-cache`.
 
 ## Roadmap
 
-- Stash (save, list, apply, drop)
 - Side-by-side diffs, and word-level highlighting
 - Staging single hunks or lines
 - Merge and rebase support, plus resolving conflicts in the UI

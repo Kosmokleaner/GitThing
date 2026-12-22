@@ -92,3 +92,28 @@ test('previewAction formats commands or returns the error', () => {
   assert.equal(p.ok, false);
   assert.match(p.error, /upstream/);
 });
+
+test('stash push, apply, pop and drop', () => {
+  assert.deepEqual(args('stashPush', {}), [['stash', 'push']]);
+  assert.deepEqual(args('stashPush', { message: ' half done ', includeUntracked: true }), [
+    ['stash', 'push', '--include-untracked', '-m', 'half done'],
+  ]);
+  assert.throws(() => buildAction('stashPush', { message: 'two\nlines' }), ActionError);
+  assert.deepEqual(args('stashApply', { ref: 'stash@{0}' }), [['stash', 'apply', 'stash@{0}']]);
+  assert.deepEqual(args('stashPop', { ref: 'stash@{2}' }), [['stash', 'pop', 'stash@{2}']]);
+  assert.deepEqual(args('stashDrop', { ref: 'stash@{1}' }), [['stash', 'drop', 'stash@{1}']]);
+  assert.equal(ACTIONS.stashDrop.destructive, true);
+  for (const ref of ['stash', 'stash@{x}', '--all', 'main', 'stash@{0}; rm']) {
+    assert.throws(() => buildAction('stashDrop', { ref }), ActionError, ref);
+  }
+  // The displayed command quotes the braces, which PowerShell would otherwise read.
+  assert.deepEqual(previewAction('stashApply', { ref: 'stash@{0}' }).lines, ["git stash apply 'stash@{0}'"]);
+});
+
+test('stash push can be limited to files', () => {
+  assert.deepEqual(args('stashPush', { paths: ['a.txt', 'dir/b c.txt'] }), [['stash', 'push', '--', 'a.txt', 'dir/b c.txt']]);
+  assert.deepEqual(args('stashPush', { paths: ['new.txt'], includeUntracked: true, message: 'm' }), [
+    ['stash', 'push', '--include-untracked', '-m', 'm', '--', 'new.txt'],
+  ]);
+  assert.throws(() => buildAction('stashPush', { paths: [] }), ActionError);
+});

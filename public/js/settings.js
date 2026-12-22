@@ -29,6 +29,7 @@ export const DEFAULTS = {
   showEol: false,
   wrapLines: false,
   inlineChanges: true,
+  stashTab: false, // the Stash tab is opt-in
   contextLines: 3,
   ignoreWhitespace: false,
   sidebarWidth: 340,
@@ -235,6 +236,7 @@ export function settingsDialog(current) {
         ),
         h('div', { class: 'row' }, check('wrapLines', 'Wrap long lines'), check('ignoreWhitespace', 'Ignore whitespace changes in diffs (git diff -w)')),
         h('div', { class: 'row' }, check('inlineChanges', 'Highlight the changed words in changed lines')),
+        h('div', { class: 'row' }, check('stashTab', 'Show the Stash tab')),
         h('div', { class: 'muted' }, 'Preview'),
       );
 
